@@ -83,7 +83,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
   <label id="lT">対象 <select id="evTgt"></select></label>
  </span>
  <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label><label>曲音量 <input type="range" id="vol" min="0" max="1" step="0.01" value="1" style="width:70px;vertical-align:middle;padding:0"></label>
- <button id="bUn">↶</button><button id="bRe">↷</button><button id="bZm">−</button><button id="bZp">＋</button><input type="range" id="zm" min="0" max="100" step="0.1" title="拡大率" style="width:140px;padding:0;vertical-align:middle"><span id="zmv" class="m" style="display:inline-block;min-width:44px"></span><button id="zRst" title="拡大率を初期値に戻す">初期値</button>
+ <button id="bUn">↶</button><button id="bRe">↷</button><button id="bZm">−</button><button id="bZp">＋</button><input type="range" id="zm" min="0" max="100" step="0.1" title="拡大率" style="width:140px;padding:0;vertical-align:middle"><span id="zmv" class="m" style="display:inline-block;min-width:44px"></span><button id="zRst" title="拡大率を初期値に戻す">初期値</button><button id="bKey" title="キーの割り当てを変える">⌨ キー設定</button>
  <div id="logRow"><span id="msg"></span><span id="st"></span></div>
 </div>
 <canvas id="cv"></canvas>
@@ -1353,35 +1353,114 @@ function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比�
   }catch(e){}finally{g=og;G=oG}
   return c;
 }
-TOOLS.forEach(([k,l],i)=>{const b=mk('button',{onclick:()=>setTool(k)});b.append(toolIcon(k),mk('span',{textContent:(i<10?i+' ':'')+l}));b.dataset.k=k;(['slide','guide','point','relay','curve','bpm','meter','scroll'].includes(k)?$('tools2'):$('tools')).append(b)});
+TOOLS.forEach(([k,l],i)=>{const b=mk('button',{onclick:()=>setTool(k)}),sp=mk('span',{textContent:l});b.append(toolIcon(k),sp);b.sp=sp;b.nm=l;b.dataset.k=k;(['slide','guide','point','relay','curve','bpm','meter','scroll'].includes(k)?$('tools2'):$('tools')).append(b)});
 function setCrit(v){crit=v;$('bCrit').classList.toggle('on',crit)}
 function setWd(v){const x=parseFloat(v);wd=Math.max(minW(),Math.min(C.lanes,R6(isNaN(x)?1:x)));$('wd').value=wd;draw()} // 小数もOK(1.5幅など)
 function followWd(w){if(w>=minW()-1e-9&&w<=C.lanes&&w!==wd)setWd(w)} // ノーツの幅を変えたら、これから置くノーツの幅もそれに合わせる
+// ===== キー設定(ショートカットの割り当て) =====
+// 操作ごとに、キーを複数割り当てられる。変更は localStorage に保存(既定と違う操作だけ)。
+const KEY_LS='chart-editor-keys';
+const arrowMove=(e,dir)=>{ // 選んでいるノーツ/マーカーを、グリッド幅/レーン分割の1マスずつ動かす
+  if(!(ms.length||evs.length))return;e.preventDefault();
+  const st=4/snapN,ls=1/laneN,d={U:[st,0],D:[-st,0],L:[0,-ls],R:[0,ls]}[dir];
+  const E=evs.filter(q=>!fixedEv(q)),eg=evGroup(E);
+  if(isMixed()&&!E.length)moveMix(d[0],d[1]);
+  else if(ms.length||(E.length&&d[0]))mod(()=>{
+    if(ms.length&&!moveList(ms,d[0],d[1])){msg('動かせません');return}
+    if(E.length&&d[0]){if(evCan(eg,d[0]))evSet(eg,d[0]);else msg('マーカーは動かせません(0拍より前、または他のマーカーと重なります)')}});
+};
+const flipKey=(e,mode)=>{e.preventDefault();const L=ms.length?ms:sel?[sel]:[];if(L.length)flipNotes(L,mode);else msg('反転するノーツを選択してください')};
+const TOOL_KEY0={point:'p',relay:'r',meter:'m',scroll:'s'};
+// [id, 表示名, 既定のキー, 実行]
+const KACT=[
+  ['play','再生 / 停止',['Space'],e=>{e.preventDefault();togglePlay()}],
+  ...TOOLS.map(([k,l],i)=>['tool:'+k,'ツール: '+l,[i<10?String(i):TOOL_KEY0[k]].filter(Boolean),()=>setTool(k)]),
+  ['crit','CRITの切り替え',['c','Shift+c'],()=>setCrit(!crit)],
+  ['wd-','置く幅を狭くする',['['],()=>setWd(R6(wd-1/laneN))],
+  ['wd+','置く幅を広くする',[']'],()=>setWd(R6(wd+1/laneN))],
+  ['ns','重ねる処理の切り替え(NS)',['n'],()=>toggleNS()],
+  ['enter','スライド/ガイドの確定',['Enter'],()=>finishDraft()],
+  ['esc','選択解除 / 中止',['Escape'],()=>{finishDraft();closeCtx();closeEv();ps=[];sel=null;ms=[];selEv=null;evs=[];panels();draw()}],
+  ['del','選択を削除',['Delete','Backspace'],()=>{if(ms.length||sel||evs.length||ps.length)delSel()}],
+  ['home','最初の小節へ',['Home'],e=>{e.preventDefault();$('jmp').value=1;seek(0)}],
+  ['pgUp','譜面を奥へ(4拍)',['PageUp'],()=>{if(!playing){sb+=4;draw()}}],
+  ['pgDn','譜面を手前へ(4拍)',['PageDown'],()=>{if(!playing){sb=Math.max(-4,sb-4);draw()}}],
+  ['mvU','選択を奥へ動かす',['ArrowUp'],e=>arrowMove(e,'U')],
+  ['mvD','選択を手前へ動かす',['ArrowDown'],e=>arrowMove(e,'D')],
+  ['mvL','選択を左へ動かす',['ArrowLeft'],e=>arrowMove(e,'L')],
+  ['mvR','選択を右へ動かす',['ArrowRight'],e=>arrowMove(e,'R')],
+  ['undo','元に戻す',['Ctrl+z'],e=>{e.preventDefault();undo()}],
+  ['redo','やり直す',['Ctrl+Shift+z','Ctrl+y'],e=>{e.preventDefault();redo()}],
+  ['flipH','左右反転',['Ctrl+f'],e=>flipKey(e,'h')],
+  ['flipV','上下反転',['Ctrl+Shift+f'],e=>flipKey(e,'v')],
+  ['copy','コピー',['Ctrl+c'],()=>{if(ps.length)copyPts();else copySel()}],
+  ['paste','貼り付け',['Ctrl+v'],e=>{e.preventDefault();if(clipKind==='pt'&&ptClip)pastePts();else pasteClip()}],
+  ['all','すべて選択',['Ctrl+a'],e=>{e.preventDefault();ps=[];ms=C.notes.slice();sel=null;evs=[];selEv=null;panels();draw()}],
+];
+let KCFG={};try{const q=JSON.parse(localStorage.getItem(KEY_LS)||'null');if(q&&typeof q==='object')for(const a of KACT)if(Array.isArray(q[a[0]]))KCFG[a[0]]=q[a[0]].filter(x=>typeof x==='string'&&x)}catch(e){}
+let KMAP={};
+const kBinds=a=>KCFG[a[0]]||a[2];
+function kBuild(){KMAP={};for(const a of KACT)for(const c of kBinds(a))if(!(c in KMAP))KMAP[c]=a}
+function kSave(){try{if(Object.keys(KCFG).length)localStorage.setItem(KEY_LS,JSON.stringify(KCFG));else localStorage.removeItem(KEY_LS)}catch(e){}}
+function kCombo(e){ // 押されたキー → 'Ctrl+Shift+z' のような文字列(文字キーは小文字、Macの⌘もCtrl扱い)
+  let k=e.key;if(!k||['Control','Shift','Alt','Meta','Dead','Process','Unidentified'].includes(k))return '';
+  if(k===' ')k='Space';if(k.length===1)k=k.toLowerCase();
+  const letter=k.length===1&&k.toLowerCase()!==k.toUpperCase(),sh=e.shiftKey&&(k.length>1||letter); // 記号は、Shiftを押した結果の文字そのものを使う
+  return ((e.ctrlKey||e.metaKey)?'Ctrl+':'')+(e.altKey?'Alt+':'')+(sh?'Shift+':'')+k;
+}
+function kLabel(c){const m=/^((?:Ctrl\+|Alt\+|Shift\+)*)(.+)$/.exec(c)||['',' ',c],k=m[2];
+  return m[1]+({ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}[k]||(k.length===1?k.toUpperCase():k))}
+function kHints(){document.querySelectorAll('#tools button,#tools2 button').forEach(b=>{if(!b.sp)return;const a=KACT.find(z=>z[0]==='tool:'+b.dataset.k),bs=a?kBinds(a):[],t=bs.length?kLabel(bs[0]):'';b.sp.textContent=(t&&t.length<=8?t+' ':'')+b.nm})}
+function kSet(a,list){const same=JSON.stringify(list)===JSON.stringify(a[2]);if(same)delete KCFG[a[0]];else KCFG[a[0]]=list}
+function kAssign(a,c){ // 他の操作に同じキーがあれば、そちらから外す
+  for(const o of KACT)if(o!==a&&kBinds(o).includes(c)){kSet(o,kBinds(o).filter(x=>x!==c));msg('「'+kLabel(c)+'」を「'+o[1]+'」から外しました')}
+  if(!kBinds(a).includes(c))kSet(a,[...kBinds(a),c]);
+  kBuild();kSave();kHints();
+}
+const KUI={open:false,cap:false,el:null,body:null,h:null};
+function kStopCap(){if(KUI.h)removeEventListener('keydown',KUI.h,true);KUI.h=null;KUI.cap=false}
+function kStartCap(a,btn){
+  kStopCap();KUI.cap=true;btn.textContent='キーを押す…(もう一度押すと中止)';btn.classList.add('on');
+  KUI.h=e=>{const c=kCombo(e);if(!c)return;e.preventDefault();e.stopImmediatePropagation();kStopCap();kAssign(a,c);kRender()};
+  addEventListener('keydown',KUI.h,true);
+}
+function kClose(){kStopCap();KUI.open=false;if(KUI.el)KUI.el.style.display='none'}
+function kOpen(){
+  if(!KUI.el){
+    KUI.el=mk('div');KUI.el.style.cssText='position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+    KUI.el.addEventListener('pointerdown',e=>{if(e.target===KUI.el&&!KUI.cap)kClose()});document.body.append(KUI.el);
+  }
+  KUI.open=true;KUI.el.style.display='flex';kRender();
+}
+function kRender(){
+  const keep=KUI.body?KUI.body.scrollTop:0;
+  const box=mk('div');box.style.cssText='background:var(--pn);color:var(--fg);border:1px solid var(--ln);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.4);width:600px;max-width:100%;max-height:100%;display:flex;flex-direction:column';
+  const hd=mk('div');hd.style.cssText='display:flex;gap:6px;align-items:center;padding:8px;border-bottom:1px solid var(--ln)';
+  const ttl=mk('b',{textContent:'キー設定'});ttl.style.flex='1';
+  hd.append(ttl,mk('button',{textContent:'すべて初期設定に戻す',onclick:()=>{if(!confirm('キー設定をすべて初期設定に戻しますか?'))return;kStopCap();KCFG={};kBuild();kSave();kHints();kRender()}}),mk('button',{textContent:'閉じる',onclick:kClose}));
+  const nt=mk('div',{className:'m',textContent:'「＋追加」を押してから、割り当てたいキーを押します(Ctrl・Shift・Altとの組み合わせもできます)。割り当てたキーが他の操作にあるときは、そちらから外れます。Macの⌘はCtrlと同じ扱いです。'});nt.style.padding='6px 10px 0';
+  const body=mk('div');body.style.cssText='overflow:auto;overscroll-behavior:contain;padding:4px 8px 8px';
+  for(const a of KACT){
+    const r=mk('div');r.style.cssText='display:flex;gap:6px;align-items:center;padding:3px 0;border-bottom:1px solid var(--ln)';
+    const nm=mk('span',{textContent:a[1]});nm.style.cssText='flex:0 0 190px';
+    const chips=mk('span');chips.style.cssText='flex:1;display:flex;gap:4px;flex-wrap:wrap;min-width:0';
+    const bs=kBinds(a);
+    if(!bs.length)chips.append(mk('span',{className:'m',textContent:'(未割り当て)'}));
+    for(const c of bs)chips.append(mk('button',{textContent:kLabel(c)+' ✕',title:'クリックで外す',onclick:()=>{kStopCap();kSet(a,kBinds(a).filter(x=>x!==c));kBuild();kSave();kHints();kRender()}}));
+    const add=mk('button',{textContent:'＋追加'});add.onclick=()=>{if(KUI.cap){kStopCap();kRender();return}kStartCap(a,add)};
+    const rs=mk('button',{textContent:'初期値',title:'この操作だけ初期設定に戻す',onclick:()=>{kStopCap();delete KCFG[a[0]];kBuild();kSave();kHints();kRender()}});rs.disabled=!(a[0] in KCFG);
+    r.append(nm,chips,add,rs);body.append(r);
+  }
+  box.append(hd,nt,body);KUI.el.replaceChildren(box);KUI.body=body;body.scrollTop=keep;
+}
+kBuild();kHints();
+$('bKey').onclick=kOpen;
 addEventListener('keydown',e=>{
+  if(KUI.open){if(e.key==='Escape'&&!KUI.cap){e.preventDefault();kClose()}return}
   if(e.target.matches&&e.target.matches('input,textarea'))return;
   if(e.target.tagName==='SELECT')e.target.blur();
-  const k=e.key;
-  if(pickCb&&k==='Escape'){pickCb=null;cv.style.cursor='';msg('スポイトを中止しました');return}
-  if(e.ctrlKey||e.metaKey){if(k==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(k==='y'){e.preventDefault();redo()}
-    else if(k==='f'||k==='F'){e.preventDefault();const L=ms.length?ms:sel?[sel]:[];if(L.length)flipNotes(L,e.shiftKey?'v':'h');else msg('反転するノーツを選択してください')}
-    else if(k==='c'){if(ps.length)copyPts();else copySel()}else if(k==='v'){e.preventDefault();if(clipKind==='pt'&&ptClip)pastePts();else pasteClip()}else if(k==='a'){e.preventDefault();ps=[];ms=C.notes.slice();sel=null;evs=[];selEv=null;panels();draw()}return}
-  const st=4/snapN;
-  if(k===' '){e.preventDefault();togglePlay()}
-  else if(k.length===1&&'0123456789'.includes(k))setTool(TOOLS[+k][0]);
-  else if(k==='m')setTool('meter');else if(k==='s')setTool('scroll');else if(k==='r')setTool('relay');else if(k==='p')setTool('point');else if(k==='Home'){e.preventDefault();$('jmp').value=1;seek(0)}else if(k==='n')toggleNS();
-  else if(k==='c'||k==='C')setCrit(!crit);
-  else if(k==='['){setWd(R6(wd-1/laneN))}else if(k===']'){setWd(R6(wd+1/laneN))}
-  else if(k==='Enter')finishDraft();
-  else if(k==='Escape'){finishDraft();closeCtx();closeEv();ps=[];sel=null;ms=[];selEv=null;evs=[];panels();draw()}
-  else if(k==='Delete'||k==='Backspace'){if(ms.length||sel||evs.length||ps.length)delSel()}
-  else if(k==='Home'){sb=-1;draw()}
-  else if(k==='PageUp'&&!playing){sb+=4;draw()}else if(k==='PageDown'&&!playing){sb=Math.max(-4,sb-4);draw()}
-  else if((ms.length||evs.length)&&k.startsWith('Arrow')){e.preventDefault();const ls=1/laneN,d={ArrowUp:[st,0],ArrowDown:[-st,0],ArrowLeft:[0,-ls],ArrowRight:[0,ls]}[k];
-    if(d){const E=evs.filter(q=>!fixedEv(q)),eg=evGroup(E);
-      if(isMixed()&&!E.length)moveMix(d[0],d[1]);
-      else if(ms.length||(E.length&&d[0]))mod(()=>{
-        if(ms.length&&!moveList(ms,d[0],d[1])){msg('動かせません');return}
-        if(E.length&&d[0]){if(evCan(eg,d[0]))evSet(eg,d[0]);else msg('マーカーは動かせません(0拍より前、または他のマーカーと重なります)')}})}}
+  if(pickCb&&e.key==='Escape'){pickCb=null;cv.style.cursor='';msg('スポイトを中止しました');return}
+  const c=kCombo(e),a=c&&KMAP[c];if(a)a[3](e);
 });
 
 // ===== サイドパネル =====
