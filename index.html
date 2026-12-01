@@ -704,10 +704,7 @@ function draw(){
     MK.push({kind,arr,obj:q,x,y,w:wv});g.fillStyle=col;g.fillText(text,x,y);
     if(evs.some(z=>z.obj===q)){g.strokeStyle=col;g.lineWidth=1;g.strokeRect(x-2,y-11,wv+4,14)}
   };
-  for(const q of C.tempo)mark('tempo',C.tempo,q,'♩'+q.bpm,4,yB(q.beat)-3,CS['--ac']);
-  for(const q of C.meter)mark('meter',C.meter,q,q.num+'/'+q.den,4,yB(q.beat)+11,CS['--cr']);
-  for(const q of C.scroll)mark('scroll',C.scroll,q,'×'+q.speed+(q.ramp?'~':''),xl+w+6,yB(q.beat)-3,CS['--fg']);
-  if(edLayer&&C.layers[edLayer])for(const q of C.layers[edLayer])mark('layer',C.layers[edLayer],q,edLayer+'×'+q.speed+(q.ramp?'~':''),xl+w+6,yB(q.beat)+11,CS['--cr']);
+  for(const m of evSpecs())mark(m.kind,m.arr,m.obj,m.text,m.x,yB(m.obj.beat)+m.dy,CS[m.ck]);
   { // 他のレイヤーのソフランも薄く表示(読み込み直したあとも見える)。編集は、そのレイヤーを選んでから
     let k=0;g.fillStyle=CS['--cr'];g.globalAlpha=.4;
     for(const nm of Object.keys(C.layers)){if(nm===edLayer)continue;k++;
@@ -1035,6 +1032,21 @@ const CRIT_T={ctap:'tap',cflick:'flick',ctrace:'trace'};
 const hitMarker=(x,y)=>{for(const m of MK)if(x>=m.x-6&&x<=m.x+m.w+6&&y>=m.y-13&&y<=m.y+4)return m;return null};
 const pushOnce=d=>{if(!d.pushed){hist.push(d.snap);fut=[];d.pushed=true}};
 const fixedEv=m=>(m.kind==='tempo'||m.kind==='meter')&&m.arr[0]===m.obj;
+// マーカー(BPM/拍子/ソフラン/レイヤーのソフラン)の一覧。描画と範囲選択の両方で使う(範囲選択は画面外のマーカーも対象にするため、画面のMKではなくこちらを使う)
+function evSpecs(){
+  const {xl,w}=G,o=[],rx=xl+w+6;
+  for(const q of C.tempo)o.push({kind:'tempo',arr:C.tempo,obj:q,text:'♩'+q.bpm,x:4,dy:-3,ck:'--ac'});
+  for(const q of C.meter)o.push({kind:'meter',arr:C.meter,obj:q,text:q.num+'/'+q.den,x:4,dy:11,ck:'--cr'});
+  for(const q of C.scroll)o.push({kind:'scroll',arr:C.scroll,obj:q,text:'×'+q.speed+(q.ramp?'~':''),x:rx,dy:-3,ck:'--fg'});
+  if(edLayer&&C.layers[edLayer])for(const q of C.layers[edLayer])o.push({kind:'layer',arr:C.layers[edLayer],obj:q,text:edLayer+'×'+q.speed+(q.ramp?'~':''),x:rx,dy:11,ck:'--cr'});
+  return o;
+}
+const evAll=()=>evSpecs().map(m=>({kind:m.kind,arr:m.arr,obj:m.obj}));
+function evInRect(x0,x1,y0,y1){ // 四角に触れるマーカー(画面の外にあるものも含む)
+  geo();g.save();g.font='11px sans-serif';
+  const r=evSpecs().filter(m=>{const wv=g.measureText(m.text).width,y=yB(m.obj.beat)+m.dy;return m.x-2<x1&&m.x+wv+2>x0&&y-11<y1&&y+3>y0}).map(m=>({kind:m.kind,arr:m.arr,obj:m.obj}));
+  g.restore();return r;
+}
 function delEvent(m){if(fixedEv(m)){msg('先頭(0拍)は削除できません');return}mod(()=>{m.arr.splice(m.arr.indexOf(m.obj),1)});selEv=null;evs=[];draw()}
 function placeEvent(c){
   const b=c.beat,put=(arr,make)=>mod(()=>{const i=arr.findIndex(q=>q.beat===b);if(i>=0)arr[i]=make();else{arr.push(make());arr.sort((x,y)=>x.beat-y.beat)}});
@@ -1289,7 +1301,7 @@ addEventListener('pointerup',e=>{
           const hasEdge=ins.includes(n.points[0])||ins.includes(n.points[n.points.length-1]); // 始点か終点を囲んでいるか
           if(ins.length&&ins.length<n.points.length&&(!hasEdge||cover<.5))ins.forEach(p=>gP.push({n,p}));else gN.push(n)}else gN.push(n)}
       if(r.add)setMix([...new Set([...wholeNotes(),...gN])],[...ps,...gP.filter(z=>!ps.some(q=>q.p===z.p))]);else setMix(gN,gP);
-      const gotE=MK.filter(m=>m.x-2<x1&&m.x+m.w+2>x0&&m.y-11<y1&&m.y+3>y0).map(m=>({kind:m.kind,arr:m.arr,obj:m.obj}));
+      const gotE=evInRect(x0,x1,y0,y1);
       evs=r.add?[...evs,...gotE.filter(m=>!evs.some(z=>z.obj===m.obj))]:gotE;selEv=evs[0]||null;
     }
     if(r.addAt&&!(x1-x0>4||y1-y0>4)){addPoint(r.addAt.n,r.addAt.c);return}
@@ -1422,7 +1434,7 @@ const KACT=[
   ['flipV','上下反転',['Ctrl+Shift+f'],e=>flipKey(e,'v')],
   ['copy','コピー',['Ctrl+c'],()=>{if(ps.length)copyPts();else copySel()}],
   ['paste','貼り付け',['Ctrl+v'],e=>{e.preventDefault();if(clipKind==='pt'&&ptClip)pastePts();else pasteClip()}],
-  ['all','すべて選択',['Ctrl+a'],e=>{e.preventDefault();ps=[];ms=C.notes.slice();sel=null;evs=[];selEv=null;panels();draw()}],
+  ['all','すべて選択',['Ctrl+a'],e=>{e.preventDefault();geo();ps=[];ms=C.notes.slice();sel=null;evs=evAll();selEv=evs[0]||null;panels();draw()}],
 ];
 let KCFG={};try{const q=JSON.parse(localStorage.getItem(KEY_LS)||'null');if(q&&typeof q==='object')for(const a of KACT)if(Array.isArray(q[a[0]]))KCFG[a[0]]=q[a[0]].filter(x=>typeof x==='string'&&x)}catch(e){}
 let KMAP={};
