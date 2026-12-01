@@ -48,6 +48,12 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
  <div class="r"><span>レーン数</span><input id="lns" type="number" min="1" max="16" style="width:56px"><span>オフセット(秒)</span><input id="off" type="number" step="0.001" style="width:84px"></div>
  
 </details>
+<details open><summary>音量</summary>
+ <div class="r"><span style="width:44px">全体</span><input type="range" id="vM" min="0" max="300" step="1" value="100" style="flex:1;min-width:0;padding:0"><span id="vMv" class="m" style="min-width:40px;text-align:right"></span></div>
+ <div class="r"><span style="width:44px">BGM</span><input type="range" id="vB" min="0" max="300" step="1" value="100" style="flex:1;min-width:0;padding:0"><span id="vBv" class="m" style="min-width:40px;text-align:right"></span></div>
+ <div class="r"><span style="width:44px">SE</span><input type="range" id="vS" min="0" max="300" step="1" value="100" style="flex:1;min-width:0;padding:0"><span id="vSv" class="m" style="min-width:40px;text-align:right"></span></div>
+ <div class="m">100%が標準。超えると大きくなり、上限を超えた分は自動で抑えて音割れを防ぎます。ダブルクリックで100%に戻ります。</div>
+</details>
 <details open><summary>BPM変化</summary><div id="tpL"></div><button id="tpA">＋ 再生位置にマーカーを追加</button></details>
 <details><summary>拍子の変化</summary><div id="mtL"></div><button id="mtA">＋ 再生位置にマーカーを追加</button></details>
 <details><summary>全体ソフラン</summary><div id="scL"></div><button id="scA">＋ 再生位置にマーカーを追加</button><div class="m">滑らか=次のマーカーまで連続的に変化</div></details>
@@ -82,7 +88,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
   <label id="lR"><input type="checkbox" id="evRamp"> 滑らか</label>
   <label id="lT">対象 <select id="evTgt"></select></label>
  </span>
- <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label><label>曲音量 <input type="range" id="vol" min="0" max="1" step="0.01" value="1" style="width:70px;vertical-align:middle;padding:0"></label>
+ <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label>
  <button id="bUn">↶</button><button id="bRe">↷</button><button id="bZm">−</button><button id="bZp">＋</button><input type="range" id="zm" min="0" max="100" step="0.1" title="拡大率" style="width:140px;padding:0;vertical-align:middle"><span id="zmv" class="m" style="display:inline-block;min-width:44px"></span><button id="zRst" title="拡大率を初期値に戻す">初期値</button><button id="bKey" title="キーの割り当てを変える">⌨ キー設定</button>
  <div id="logRow"><span id="msg"></span><span id="st"></span></div>
 </div>
@@ -185,10 +191,31 @@ try{const o=JSON.parse(localStorage.getItem(SEKEY));if(o)for(const k in SE)if(o[
 const seSave=()=>{try{localStorage.setItem(SEKEY,JSON.stringify(SE))}catch(e){}};
 function seKey(n){if(!isPts(n))return n.type;const h=hdef(n);return['tap','flick','trace','damage'].includes(h)?h:n.type}
 function tailKey(n){const t=tdef(n);return['tap','flick','trace','damage'].includes(t)?t:'tail'}
+// ===== 音量バス: BGM / SE → 全体 → ソフトリミッタ → 出力 =====
+// 100%超まで上げられる。出力が0dBFSに近づいたら、ソフトクリップで頭打ちにして音割れ(デジタルクリップ)を防ぐ
+const VKEY='chart-editor-vols',VOL={m:100,b:100,s:100};let bus=null;
+try{const o=JSON.parse(localStorage.getItem(VKEY)||'null');
+  if(o&&typeof o==='object'){for(const k in VOL)if(Number.isFinite(o[k])&&o[k]>=0&&o[k]<=300)VOL[k]=o[k]}
+  else{const v=parseFloat(localStorage.getItem('chart-editor-vol')); // 旧「曲音量」の値を引き継ぐ
+    if(v>=0&&v<=1)VOL.b=Math.round(v*100)}}catch(e){}
+function audioBus(){
+  actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+  if(bus&&bus.ctx===actx)return bus;
+  const N=32769,R=8,T=.9,C=.99,cu=new Float32Array(N); // 入力は±R(=±18dB)まで受ける。|x|≤.9は素通し、それを超えると上限(.99=約-0.1dBFS。補間の行き過ぎ対策で1.0の少し下)へなめらかに近づく
+  for(let i=0;i<N;i++){const x=(i/(N-1)*2-1)*R,a=Math.abs(x),y=a<=T?a:T+(C-T)*Math.tanh((a-T)/(C-T));cu[i]=x<0?-y:y}
+  const master=actx.createGain(),bgm=actx.createGain(),se=actx.createGain(),pre=actx.createGain(),ws=actx.createWaveShaper();
+  pre.gain.value=1/R;ws.curve=cu;ws.oversample='4x';
+  bgm.connect(master);se.connect(master);master.connect(pre);pre.connect(ws);ws.connect(actx.destination);
+  bus={ctx:actx,master,bgm,se};applyVol(true);return bus;
+}
+function applyVol(now){
+  if(!bus)return;const t=bus.ctx.currentTime;
+  for(const [n,k] of [['master','m'],['bgm','b'],['se','s']]){const g=bus[n].gain;if(now)g.value=VOL[k]/100;else g.setTargetAtTime(VOL[k]/100,t,.01)}
+}
 function playSE(k,crit){
   const s=SE[k];if(!s||!s.on)return;
   actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume();
-  const t=actx.currentTime,f=crit?s.cf:s.f,B=(crit&&SEB[k+':c'])||SEB[k],a=actx.createGain();a.connect(actx.destination);
+  const t=actx.currentTime,f=crit?s.cf:s.f,B=(crit&&SEB[k+':c'])||SEB[k],a=actx.createGain();a.connect(audioBus().se);
   if(B){ // 音声ファイル: 音量は振幅の5倍(既定.12→.6)。CRITは再生速度で高く
     const o=actx.createBufferSource();o.buffer=B.buf;o.playbackRate.value=crit&&B===SEB[k]&&s.f>0?s.cf/s.f:1;a.gain.value=Math.min(4,s.vol*5);o.connect(a);o.start(t);return}
   a.gain.setValueAtTime(Math.max(.0001,s.vol),t);a.gain.exponentialRampToValueAtTime(.001,t+.05);
@@ -469,7 +496,7 @@ function togglePlay(){
   if(playing){playing=false;try{src&&src.stop()}catch(e){}src=null;$('bPlay').textContent='▶ 再生';return}
   actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
   pSec0=b2s(sb);pT0=actx.currentTime+.1;lastB=sb;
-  if(audioBuf){src=actx.createBufferSource();src.buffer=audioBuf;songGain=actx.createGain();songGain.gain.value=+$('vol').value;songGain.connect(actx.destination);src.connect(songGain);const p=pSec0+C.offset;if(p>=0)src.start(pT0,p);else src.start(pT0-p,0)}
+  if(audioBuf){src=actx.createBufferSource();src.buffer=audioBuf;songGain=actx.createGain();songGain.gain.value=1;songGain.connect(audioBus().bgm);src.connect(songGain);const p=pSec0+C.offset;if(p>=0)src.start(pT0,p);else src.start(pT0-p,0)}
   playing=true;$('bPlay').textContent='■ 停止';loop();
 }
 function loop(){
@@ -1775,8 +1802,11 @@ $('exSave').onclick=async()=>{
   }catch(e){msg('頑張ってみたけど保存できなかった、、コピーを使ってください')}
 };
 addEventListener('resize',()=>{fit();draw()});
-try{const v=parseFloat(localStorage.getItem('chart-editor-vol'));if(v>=0&&v<=1)$('vol').value=v}catch(e){}
-$('vol').oninput=e=>{const v=+e.target.value;if(songGain)songGain.gain.value=v;try{localStorage.setItem('chart-editor-vol',v)}catch(x){}};
-$('vol').onchange=e=>e.target.blur();$('wvOn').onchange=e=>{e.target.blur();draw()};
+for(const [id,k] of [['vM','m'],['vB','b'],['vS','s']]){
+  const el=$(id),lb=$(id+'v');el.value=VOL[k];lb.textContent=VOL[k]+'%';
+  el.oninput=()=>{VOL[k]=+el.value;lb.textContent=VOL[k]+'%';applyVol();try{localStorage.setItem(VKEY,JSON.stringify(VOL))}catch(x){}};
+  el.onchange=()=>{el.blur();if(k==='s')playSE('tap',false)}; // SEの音量を変えたら、離したときに試し鳴らし
+  el.ondblclick=()=>{el.value=100;el.oninput()};
+}$('wvOn').onchange=e=>{e.target.blur();draw()};
 cntUI();buildTM();setTool('select');panels();$('evTgt').value=nlayer;seUI();restoreAudio();requestAnimationFrame(()=>{fit();draw()});
 </script></body></html>
