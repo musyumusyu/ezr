@@ -66,13 +66,13 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 <details open><summary>ノーツ数カウント</summary><div id="cntL"></div></details>
 <details><summary>ノーツ種別SE</summary><div id="seL"></div></details>
 <details open><summary>譜面データの保存</summary><div id="pb" class="m" style="color:var(--dm)"></div>
- <div class="r"><button id="exCopy">コピー</button><button id="exSave">ファイル</button></div>
+ <div class="r"><button id="exCopy">コピー</button><button id="exSave">ファイル</button><button id="exPaste" title="コピーした譜面のJSONを貼り付けて読み込む">貼り付けて読み込む</button></div>
  <textarea id="ex" readonly rows="10" style="width:100%;box-sizing:border-box"></textarea></details>
 <div class="m">左クリック=配置 / 選択中のノーツをもう一度クリック=編集パネル / 右クリック=編集パネル / Space=再生 / C=CRIT / [ ]=幅 / ←→↑↓=選択ノーツ移動 / Enter=スライド確定 / N=重なった時に手前/奥へ切替 / Ctrl+F=左右反転・Ctrl+Shift+F=上下反転</div>
 </aside>
 <main id="main">
 <div id="bar">
- <button id="bNew">新規</button><button id="bLoad">譜面を開く</button><button id="bAud">曲を開く</button><button id="bFs">全画面</button>
+ <button id="bNew">新規</button><button id="bLoad">譜面を開く</button><button id="bPaste" title="コピーした譜面のJSONを貼り付けて読み込む">JSON貼り付け</button><button id="bAud">曲を開く</button><button id="bFs">全画面</button>
  <input type="file" id="fSE" accept="audio/*" hidden><input type="file" id="fJ" accept=".json,application/json" hidden><input type="file" id="fA" accept="audio/*" hidden>
  <span class="brk"></span><span id="tools"></span><span class="brk"></span><span id="tools2"></span>
  <span class="brk"></span><span class="r" style="margin:0;flex-wrap:nowrap">分割 <select id="snapSel"></select><span>1/</span><input id="snap" type="number" min="1" max="100000" value="16" style="width:72px"></span>
@@ -1466,7 +1466,7 @@ function kStartCap(a,btn){
 function kClose(){kStopCap();KUI.open=false;if(KUI.el)KUI.el.style.display='none'}
 function kOpen(){
   if(!KUI.el){
-    KUI.el=mk('div');KUI.el.style.cssText='position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+    KUI.el=mk('div');KUI.el.style.cssText='position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
     KUI.el.addEventListener('pointerdown',e=>{if(e.target===KUI.el&&!KUI.cap)kClose()});document.body.append(KUI.el);
   }
   KUI.open=true;KUI.el.style.display='flex';kRender();
@@ -1496,6 +1496,7 @@ kBuild();kHints();
 $('bKey').onclick=kOpen;
 addEventListener('keydown',e=>{
   if(KUI.open){if(e.key==='Escape'&&!KUI.cap){e.preventDefault();kClose()}return}
+  if(PUI.open){if(e.key==='Escape'){e.preventDefault();pClose()}return}
   if(e.target.matches&&e.target.matches('input,textarea'))return;
   if(e.target.tagName==='SELECT')e.target.blur();
   if(pickCb&&e.key==='Escape'){pickCb=null;cv.style.cursor='';msg('スポイトを中止しました');return}
@@ -1520,7 +1521,11 @@ function listUI(box,arr,fields,fixFirst){
   });
 }
 const addAt=(arr,make)=>mod(()=>{const b=Math.max(0,snapB(sb));if(!arr.some(q=>q.beat===b)){arr.push(make(b));arr.sort((x,y)=>x.beat-y.beat)}});
-const SW=['#ff5fa8','#ffd24a','#2ec4ff','#7cff6b','#b57bff','#ff8a3d','#ffffff','#ff4d4d'];
+const SW_DEF=['#ff5fa8','#ffd24a','#2ec4ff','#7cff6b','#b57bff','#ff8a3d','#ffffff','#ff4d4d'],SW_KEY='chart-editor-palette',SW_MAX=24;
+let SW=SW_DEF.slice(),palOpen=false; // よく使う色。自分用に追加・変更・削除でき、ブラウザに保存される
+try{const q=JSON.parse(localStorage.getItem(SW_KEY)||'null');if(Array.isArray(q))SW=q.map(cNorm).filter(Boolean).slice(0,SW_MAX)}catch(e){}
+const swSave=()=>{try{localStorage.setItem(SW_KEY,JSON.stringify(SW))}catch(e){}};
+function swAdd(h){h=cNorm(h);if(!h)return;if(SW.includes(h)){msg('その色はすでに登録されています');return}if(SW.length>=SW_MAX){msg('よく使う色は最大'+SW_MAX+'色までです');return}SW.push(h);swSave();panels()}
 let colOpen=false,pickCb=null;
 function cNorm(t){t=(t||'').trim().toLowerCase();if(t&&t[0]!=='#')t='#'+t;if(/^#[0-9a-f]{3}$/.test(t))t='#'+[...t.slice(1)].map(ch=>ch+ch).join('');return /^#[0-9a-f]{6}$/.test(t)?t:null}
 function cRgb(h){const t=cNorm(h)||'#ff5fa8';return [1,3,5].map(i=>parseInt(t.substr(i,2),16))}
@@ -1547,13 +1552,24 @@ function colUI(get,set){
   hx.onchange=()=>{const h=cNorm(hx.value);if(h)apply(h);else{msg('色は #rgb か #rrggbb で入力してください');hx.value=get()||''}};
   r1.append(c,hx,mk('button',{textContent:'スポイト',title:'色を拾う',onclick:()=>pickColor(apply)}),mk('button',{textContent:'×',title:'色を解除',onclick:()=>apply(undefined)}));
   for(const v of SW){const b=mk('button',{className:'sw',title:v,onclick:()=>apply(v)});b.style.background=v;r2.append(b)}
+  r2.append(mk('button',{textContent:'＋',title:'いまの色を「よく使う色」に追加',onclick:()=>{const h=cNorm(get());if(h)swAdd(h);else msg('先にノーツの色を決めてから押してください(下の「よく使う色を編集」でも追加できます)')}}));
   const d=mk('details'),sm=mk('summary',{textContent:'数値で指定(RGB / HSL)'});sm.style.fontWeight='400';d.append(sm);d.open=colOpen;d.ontoggle=()=>{colOpen=d.open};
   const [r0,g0,b0]=cRgb(cur()),[H,S,L]=cHsl(r0,g0,b0);
   const num=(l,v,max,fn)=>{const i=mk('input',{type:'number',min:0,max,step:1,value:v});i.style.width='52px';i.onchange=()=>{const n=parseFloat(i.value);if(!isNaN(n))fn(Math.max(0,Math.min(max,n)))};return [lab(l),i]};
   const rw=mk('div',{className:'r'}),hw=mk('div',{className:'r'});
   rw.append(...num('R',r0,255,v=>apply(cHex(v,g0,b0))),...num('G',g0,255,v=>apply(cHex(r0,v,b0))),...num('B',b0,255,v=>apply(cHex(r0,g0,v))));
   hw.append(...num('H',H,360,v=>apply(cFromHsl(v,S,L))),...num('S',S,100,v=>apply(cFromHsl(H,v,L))),...num('L',L,100,v=>apply(cFromHsl(H,S,v))));
-  d.append(rw,hw);box.append(r1,r2,d);return [box];
+  d.append(rw,hw);
+  const pe=mk('details'),ps_=mk('summary',{textContent:'よく使う色を編集'});ps_.style.fontWeight='400';pe.append(ps_);pe.open=palOpen;pe.ontoggle=()=>{palOpen=pe.open};
+  const pr=mk('div',{className:'r'});pr.style.flexWrap='wrap';
+  SW.forEach((v,i)=>{const w=mk('span');w.style.cssText='display:inline-flex;align-items:center;gap:1px';
+    const ci=mk('input',{type:'color',value:v});ci.onchange=()=>{const h=cNorm(ci.value);if(!h)return;if(SW.some((z,j)=>j!==i&&z===h)){msg('その色はすでに登録されています');panels();return}SW[i]=h;swSave();panels()};
+    w.append(ci,mk('button',{textContent:'✕',title:'この色を削除',onclick:()=>{SW.splice(i,1);swSave();panels()}}));pr.append(w)});
+  const pb=mk('div',{className:'r'});
+  pb.append(mk('button',{textContent:'＋色を追加',onclick:()=>{const h=cNorm(get())||'#ffffff';if(SW.includes(h)){const alt=['#00e5ff','#ff00aa','#aaff00','#ffaa00','#8888ff','#cccccc'].find(z=>!SW.includes(z));swAdd(alt||'#808080')}else swAdd(h)}}),
+    mk('button',{textContent:'初期値に戻す',onclick:()=>{if(confirm('よく使う色を初期の8色に戻しますか?')){SW=SW_DEF.slice();swSave();panels()}}}));
+  pe.append(pr,pb);
+  box.append(r1,r2,d,pe);return [box];
 }
 function noteForm(){fillForm($('nf'))}
 function bulkForm(b){
@@ -1797,6 +1813,35 @@ let nt=0;$('bNew').onclick=()=>{
 $('bLoad').onclick=()=>$('fJ').click();$('bAud').onclick=()=>$('fA').click();
 $('fJ').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   try{const o=JSON.parse(await f.text());mod(()=>{C=fix(o);ps=[];sel=null;ms=[];draft=null});sb=-1;msg('譜面を読み込みました')}catch(x){msg('読み込めません: '+x.message)}e.target.value=''};
+// ===== コピーしたJSONを貼り付けて読み込む =====
+function chartFromText(t){ // 文字列 → 譜面。読めなければ理由つきで例外
+  t=String(t||'').replace(/^\uFEFF/,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+  if(!t)throw new Error('貼り付けるデータが空です');
+  let o;try{o=JSON.parse(t)}catch(x){throw new Error('JSONとして読めません('+x.message+')')}
+  if(!o||typeof o!=='object'||Array.isArray(o)||!Array.isArray(o.notes))throw new Error('譜面データではありません(notes がありません)');
+  return o;
+}
+const PUI={open:false,el:null,ta:null,er:null};
+function pClose(){PUI.open=false;if(PUI.el)PUI.el.style.display='none'}
+function pOpen(){
+  if(!PUI.el){
+    const el=mk('div');el.style.cssText='position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
+    el.addEventListener('pointerdown',e=>{if(e.target===el)pClose()});
+    const box=mk('div');box.style.cssText='background:var(--pn);color:var(--fg);border:1px solid var(--ln);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.4);width:560px;max-width:100%;max-height:100%;display:flex;flex-direction:column;gap:6px;padding:10px;box-sizing:border-box';
+    const hd=mk('div');hd.style.cssText='display:flex;gap:6px;align-items:center';
+    const ttl=mk('b',{textContent:'JSONを貼り付けて読み込む'});ttl.style.flex='1';hd.append(ttl,mk('button',{textContent:'閉じる',onclick:pClose}));
+    const nt=mk('div',{className:'m',textContent:'コピーした譜面のJSONを貼り付けて「読み込む」を押してください。今の譜面は置き換わります(Ctrl+Zで元に戻せます)。'});
+    const ta=mk('textarea',{rows:14,placeholder:'ここにJSONを貼り付け(Ctrl+V)',spellcheck:false});ta.style.cssText='width:100%;box-sizing:border-box;font-family:monospace;font-size:12px';
+    const er=mk('div');er.style.cssText='color:#ff6b6b;min-height:1.2em;font-size:12px';
+    const go=()=>{try{const o=chartFromText(ta.value);mod(()=>{C=fix(o);ps=[];sel=null;ms=[];draft=null});sb=-1;pClose();msg('譜面を読み込みました(Ctrl+Zで元に戻せます)')}catch(x){er.textContent=x.message}};
+    const br=mk('div');br.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+    br.append(mk('button',{textContent:'クリップボードから貼り付け',onclick:async()=>{try{ta.value=await navigator.clipboard.readText();er.textContent=''}catch(x){er.textContent='クリップボードを読めませんでした。枠の中をクリックして Ctrl+V で貼り付けてください'}}}),
+      mk('button',{textContent:'読み込む',className:'pri',onclick:go}),mk('button',{textContent:'キャンセル',onclick:pClose}));
+    box.append(hd,nt,ta,er,br);el.append(box);document.body.append(el);Object.assign(PUI,{el,ta,er});
+  }
+  PUI.ta.value='';PUI.er.textContent='';PUI.open=true;PUI.el.style.display='flex';PUI.ta.focus();
+}
+$('bPaste').onclick=pOpen;$('exPaste').onclick=pOpen;
 $('exCopy').onclick=async()=>{try{await navigator.clipboard.writeText(toJSON());msg('コピーしました')}catch(e){$('ex').select();try{document.execCommand('copy');msg('コピーしました')}catch(x){msg('テキストを選択してコピーしてください')}}};
 $('exSave').onclick=async()=>{
   const name=((C.title||'chart').replace(/[\\/:*?"<>|]/g,'_'))+'.json',data=toJSON();
