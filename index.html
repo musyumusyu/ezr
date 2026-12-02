@@ -398,6 +398,7 @@ function drawPreview(){
     g.fillStyle=CS['--bg'];g.fillRect(0,0,w,h);
     g.strokeStyle=CS['--ln'];g.lineWidth=1;for(let i=0;i<=L;i++){g.beginPath();g.moveTo(xl+i*lw,top);g.lineTo(xl+i*lw,h);g.stroke()}
     g.save();g.beginPath();g.rect(0,0,w,jy+1);g.clip();
+    const PE=[];
     for(const n of C.notes){
       const name=n.layer&&C.layers[n.layer]?n.layer:'',f=pvFn(name),sN=sNc[name]??(sNc[name]=pvS(f,tNow));
       const b0=isPts(n)?n.points[0].beat:n.from!==undefined?n.beat-(n.moveAt??2):n.beat,b1=isPts(n)?n.points[n.points.length-1].beat:n.beat;
@@ -407,8 +408,9 @@ function drawPreview(){
       if(jy-(c.mx-sN)*kpx>jy+20||jy-(c.mn-sN)*kpx<-40)continue; // 通った範囲ぜんぶが 判定線より下(通過済み) / 画面より上(まだ遠い)
       yAlt=yAs[name]||(yAs[name]=Object.assign(b=>jy-(pvS(f,b2s(b))-sN)*kpx,{nowB:sb,bk:(bA,bB)=>{ // bk: bA〜bBの間の「ソフランの折れ目」の拍
         const o=f.bk(b2s(bA),b2s(bB)).map(s2b);for(const q of C.tempo)if(q.beat>bA&&q.beat<bB)o.push(q.beat);return o.filter(b=>b>bA+1e-9&&b<bB-1e-9)}}));
-      drawNote(n);
+      PE.push({n,ya:yAlt});
     }
+    drawScene(PE);
     g.restore();yAlt=oy;
     g.strokeStyle=CS['--ac'];g.lineWidth=2;g.beginPath();g.moveTo(xl,jy);g.lineTo(xl+lw*L,jy);g.stroke();
     g.fillStyle=CS['--mut'];g.font='11px sans-serif';g.textAlign='left';g.textBaseline='alphabetic';
@@ -621,10 +623,14 @@ function grips(n,a){ // 端の目印(つかむ場所): 大きめで色つき
   if(n.type==='long'){g.fillStyle=CS['--fg'];const y=yB(n.beat+n.len),cx=xl+(n.lane+(n.width||1)/2)*lw;g.fillRect(cx-10,y-3,20,6)}
   g.restore();
 }
-function drawNote(n){
-  const {xl,lw}=G,col=pcol(n.color,n.crit,n.type);
-  if(isPts(n)){
-    const pts=bandPts(n);
+// ===== 重なりの順序 =====
+// 時間が後ろ(拍が大きい)のノーツを手前に。同じ拍なら、譜面(JSON)の下にあるノーツを手前に。
+// 帯はぜんぶ先に描き、始点・終点・ノーツ本体・中継点はその上に描く(始点はどの帯よりも手前)。選択の枠などは最後に描く。
+const nStart=n=>isPts(n)&&n.points.length?n.points[0].beat:n.beat,zKey=b=>Math.round(b*1e6);
+function zSort(list){const ix=new Map();C.notes.forEach((n,i)=>ix.set(n,i));return list.map(n=>[n,zKey(nStart(n)),ix.get(n)??0]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(z=>z[0])} // 奥→手前
+const zTop=()=>zSort(C.notes).reverse(); // 手前→奥(クリックで選ぶ順も、見た目の前後と同じにする)
+function drawBand(n){ // 帯だけ
+  const {xl,lw}=G,pts=bandPts(n);
     for(let i=0;i<pts.length-1;i++){
       const a=pts[i],b=pts[i+1],S=a.curve&&a.curve!=='linear'?16:1,Ls=[],Rs=[];
       if(yAlt&&yAlt.bk){ // プレビュー: 停止・逆走・加減速のたびに縦の伸び縮みが変わるので、その折れ目で刻む
@@ -647,15 +653,27 @@ function drawNote(n){
       Rs.reverse().forEach(p=>g.lineTo(p[0],p[1]));
       g.closePath();g.fill();g.globalAlpha=1;
     }
-    const hk=hdef(n),tk=tdef(n),p0=pts[0],p1=pts[pts.length-1];
-    const hT=n.head&&n.head!=='none'?n.head:n.type,tT=n.tail&&n.tail!=='hold'&&n.tail!=='none'?n.tail:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
+}
+function drawHeadOf(n,pts){
+  const {xl,lw}=G,hk=hdef(n),p0=pts[0];
+    const hT=n.head&&n.head!=='none'?n.head:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
     if(hk!=='none'&&!(yAlt&&yAlt.nowB!==undefined&&p0.beat<yAlt.nowB-1e-9))glyph(hk,xl+p0.lane*lw+2,yB(p0.beat),p0.w*lw-4,pcol(n.headColor||n.color,n.headCrit??n.crit,hT),0,n.headCrit??n.crit);
+}
+function drawTailOf(n,pts){
+  const {xl,lw}=G,tk=tdef(n),p1=pts[pts.length-1];
+    const tT=n.tail&&n.tail!=='hold'&&n.tail!=='none'?n.tail:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
     if(tk!=='none'&&pts.length>1)glyph(tk,xl+p1.lane*lw+2,yB(p1.beat),p1.w*lw-4,pcol(n.tailColor||n.color,n.tailCrit??n.crit,tT),0,n.tailCrit??n.crit);
-    g.fillStyle=CS['--fg'];g.strokeStyle=CS['--bg'];g.lineWidth=1;
-    for(let i=1;i<pts.length-1;i++){if(yAlt||n.points[i].relay)continue;const cx=xl+(pts[i].lane+pts[i].w/2)*lw,yy=yB(pts[i].beat);g.fillRect(cx-4,yy-4,8,8);g.strokeRect(cx-4,yy-4,8,8)}
-    for(const rb of relayBeats(n)){if(yAlt&&yAlt.nowB!==undefined&&rb<yAlt.nowB-1e-9)continue;const q=bandAt(n,rb);diamond(xl+(q.lo+q.w/2)*lw,yB(rb),8,NV.relay)}
-    for(const z of ps)if(z.n===n){const p=z.p,x0=xl+p.lane*lw;g.strokeStyle=CS['--ac'];g.lineWidth=2;g.strokeRect(x0,yB(p.beat)-9,(p.width||1)*lw,18)}
-  }else{
+}
+function drawMidOf(n,pts,i){ // 途中の点の四角(編集画面だけ)
+  const {xl,lw}=G;if(yAlt||n.points[i].relay)return;
+  g.fillStyle=CS['--fg'];g.strokeStyle=CS['--bg'];g.lineWidth=1;
+  const cx=xl+(pts[i].lane+pts[i].w/2)*lw,yy=yB(pts[i].beat);g.fillRect(cx-4,yy-4,8,8);g.strokeRect(cx-4,yy-4,8,8);
+}
+function drawRelayOf(n,rb){
+  const {xl,lw}=G;if(yAlt&&yAlt.nowB!==undefined&&rb<yAlt.nowB-1e-9)return;const q=bandAt(n,rb);diamond(xl+(q.lo+q.w/2)*lw,yB(rb),8,NV.relay);
+}
+function drawBodyOf(n){ // スライド以外のノーツ本体
+  const {xl,lw}=G,col=pcol(n.color,n.crit,n.type);
     const w=(n.width||1)*lw-4;
     if(n.from!==undefined){
       const ma=n.moveAt??2,ml=n.moveLen??1,x0=xl+(n.from+(n.width||1)/2)*lw,x1=xl+(n.lane+(n.width||1)/2)*lw;
@@ -669,11 +687,33 @@ function drawNote(n){
       glyph(n.type,xl+n.from*lw+2,yB(n.beat-ma),w,col,.3,n.crit);
     }
     glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit);
-  }
+}
+function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤー名(いちばん手前)
+  const {xl,lw}=G;
+    for(const z of ps)if(z.n===n){const p=z.p,x0=xl+p.lane*lw;g.strokeStyle=CS['--ac'];g.lineWidth=2;g.strokeRect(x0,yB(p.beat)-9,(p.width||1)*lw,18)}
   const b=bbox(n);
   if(ms.includes(n)||n===sel){g.strokeStyle=CS['--fg'];g.lineWidth=2;g.setLineDash([4,3]);g.strokeRect(b.x-2,b.y,b.w+4,b.h);g.setLineDash([]);if((n===sel&&ms.length<=1)||ms.length>1)grips(n)}
   if(n.layer!==undefined&&!yAlt){g.fillStyle=CS['--mut'];g.font='10px sans-serif';g.textAlign='left';g.fillText(n.layer,b.x+b.w+4,b.y+11)} // yAltがあるのはプレビュー。ノーツの横のレイヤー名は、編集画面だけに出す
 }
+function drawScene(E){ // E=[{n,ya}]。ya はプレビューのソフラン用の縦位置関数(編集画面は無し)
+  const ix=new Map();C.notes.forEach((n,i)=>ix.set(n,i));const oy=yAlt,Y=e=>{yAlt=e.ya!==undefined?e.ya:oy};
+  try{
+    E.filter(e=>isPts(e.n)).map(e=>[e,zKey(nStart(e.n)),ix.get(e.n)??0]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).forEach(([e])=>{Y(e);drawBand(e.n)});
+    const it=[];
+    for(const e of E){const n=e.n,i=ix.get(n)??0;
+      if(isPts(n)){const pts=bandPts(n);if(!pts.length)continue;
+        for(let k=1;k<pts.length-1;k++)it.push({t:pts[k].beat,i,s:0,e,f:()=>drawMidOf(n,pts,k)});
+        for(const rb of relayBeats(n))it.push({t:rb,i,s:1,e,f:()=>drawRelayOf(n,rb)});
+        it.push({t:pts[0].beat,i,s:2,e,f:()=>drawHeadOf(n,pts)});
+        if(pts.length>1)it.push({t:pts[pts.length-1].beat,i,s:3,e,f:()=>drawTailOf(n,pts)});
+      }else it.push({t:n.beat,i,s:0,e,f:()=>drawBodyOf(n)});
+    }
+    it.sort((a,b)=>zKey(a.t)-zKey(b.t)||a.i-b.i||a.s-b.s);
+    for(const q of it){Y(q.e);q.f()}
+    for(const e of E){Y(e);drawOverlay(e.n)}
+  }finally{yAlt=oy}
+}
+function drawNote(n){drawScene([{n}])} // 1つだけ描く(ほかの呼び出し用)
 function draw(){
   geo();const st=getComputedStyle(document.documentElement);
   for(const k of ['--bg','--fg','--ln','--ac','--cr','--dm','--wv','--mut','--sl','--gd'])CS[k]=st.getPropertyValue(k).trim();
@@ -717,10 +757,10 @@ function draw(){
     if(DIMC.width!==cv.width||DIMC.height!==cv.height){DIMC.width=cv.width;DIMC.height=cv.height}
     const x2=DIMC.getContext('2d');x2.setTransform(1,0,0,1,0,0);x2.clearRect(0,0,DIMC.width,DIMC.height);x2.setTransform(dpr,0,0,dpr,0,0);
     const mainG=g;g=x2;
-    try{for(const n of C.notes){if(!isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;drawNote(n)}}finally{g=mainG}
+    try{const E=[];for(const n of C.notes){if(!isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;E.push({n})}drawScene(E)}finally{g=mainG}
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=.3;g.drawImage(DIMC,0,0);g.restore();
   }
-  for(const n of C.notes){if(isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;drawNote(n)}
+  {const E=[];for(const n of C.notes){if(isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;E.push({n})}drawScene(E)}
   if(CNT.show){const [clo,chi]=cntBounds();g.lineWidth=1;g.strokeStyle=CS['--bg'];
     for(const n of C.notes)for(const j of judgePts(n)){if(j.k==='damage'&&!CNT.damage)continue;if(j.b<b0||j.b>b1)continue;
       let cx;if(isPts(n)){const q=bandAt(n,j.b);if(!q)continue;cx=xl+(q.lo+q.w/2)*lw}else cx=xl+(n.lane+(n.width||1)/2)*lw;
@@ -762,12 +802,12 @@ function onBand(n,x,y){
   const P=n.points,b=bY(y);if(b<P[0].beat-1e-9||b>P[P.length-1].beat+1e-9)return false;
   const q=bandAt(n,b);return !!q&&x>=G.xl+q.lo*G.lw&&x<=G.xl+(q.lo+q.w)*G.lw;
 }
-function bandHitTop(x,y){for(let i=C.notes.length-1;i>=0;i--)if(onBand(C.notes[i],x,y))return C.notes[i];return null}
+function bandHitTop(x,y){for(const n of zTop())if(onBand(n,x,y))return n;return null}
 function hit(x,y,noBand){ // 囲み四角ではなく実際の形で判定。ノーツ本体を帯より優先
-  for(let i=C.notes.length-1;i>=0;i--)if(glyphHit(C.notes[i],x,y))return C.notes[i];
+  for(const n of zTop())if(glyphHit(n,x,y))return n;
   return noBand?null:bandHitTop(x,y);
 }
-function pointAt(x,y){const {xl,lw}=G;for(let i=C.notes.length-1;i>=0;i--){const n=C.notes[i];if(!isPts(n))continue;for(let k=n.points.length-1;k>=0;k--){const p=n.points[k];if(Math.abs(y-yB(p.beat))<=9&&x>=xl+p.lane*lw&&x<=xl+(p.lane+(p.width||1))*lw)return {n,p}}}return null}
+function pointAt(x,y){const {xl,lw}=G;for(const n of zTop()){if(!isPts(n))continue;for(let k=n.points.length-1;k>=0;k--){const p=n.points[k];if(Math.abs(y-yB(p.beat))<=9&&x>=xl+p.lane*lw&&x<=xl+(p.lane+(p.width||1))*lw)return {n,p}}}return null}
 function noteInRect(n,x0,x1,y0,y1){
   const {xl,lw}=G;
   if(!isPts(n)||n.points.length<2){const b=bbox(n);return b.x<x1&&b.x+b.w>x0&&b.y<y1&&b.y+b.h>y0}
@@ -851,7 +891,7 @@ function evCan(d,db){ // d.evL をdbだけ動かせるか(0拍より前・動か
 function evSet(d,db){d.evL.forEach(e=>{e.obj.beat=R6(Math.max(0,d.evOr.get(e.obj)+db))});new Set(d.evL.map(e=>e.arr)).forEach(a=>a.sort((x,y)=>x.beat-y.beat))}
 const evGroup=l=>({evL:l,evOr:new Map(l.map(e=>[e.obj,e.obj.beat]))});
 function setPs(list){ps=list;if(!ps.length)return;const ns=[...new Set(ps.map(z=>z.n))];if(ns.length===1){sel=ns[0];ms=[ns[0]]}else{sel=null;ms=[]}}
-function glyphHitAny(x,y){for(let i=C.notes.length-1;i>=0;i--)if(glyphHit(C.notes[i],x,y))return true;return false}
+function glyphHitAny(x,y){for(const n of zTop())if(glyphHit(n,x,y))return true;return false}
 function startPtDrag(x,y,anc){const c=cell(x,y),snap=JSON.stringify(C),rf=mvRef(c,anc,x,y);
   drag=ps.length===1?{t:'pt',n:ps[0].n,tg:{p:ps[0].p},ob:ps[0].p.beat,ol:ps[0].p.lane,b0:rf.b,l0:rf.l,sr:rf.sr,snap}:{t:'ptm',list:ps.map(z=>({n:z.n,p:z.p,b:z.p.beat,l:z.p.lane})),b0:rf.b,l0:rf.l,sr:rf.sr,db:0,dl:0,snap}}
 function mergeRelaysOf(n){ // 点と同じ拍の中継点(relays)は、その点の「中継点あり」にまとめる
