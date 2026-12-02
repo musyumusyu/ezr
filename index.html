@@ -63,6 +63,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
  <div id="lyL"></div><button id="lyA">＋ 再生位置にマーカーを追加</button>
  </details>
 <details open><summary>選択中のノーツ</summary><div id="nf"></div></details>
+<details open><summary>よく使う色</summary><div id="palL"></div></details>
 <details open><summary>ノーツ数カウント</summary><div id="cntL"></div></details>
 <details><summary>ノーツ種別SE</summary><div id="seL"></div></details>
 <details open><summary>譜面データの保存</summary><div id="pb" class="m" style="color:var(--dm)"></div>
@@ -633,7 +634,7 @@ function drawNote(n){
         bs.sort((x,y)=>x-y);
         if(nb!==undefined&&a.beat<nb){bs=bs.filter(x=>x>nb);bs.unshift(nb)} // 通過中の区間は、いまの拍から先だけ
         for(const bb of bs){const u=(bb-a.beat)/(b.beat-a.beat),e=ease(a.curve,u),y=yB(bb),lo=a.lane+(b.lane-a.lane)*e,ww=a.w+(b.w-a.w)*e;Ls.push([xl+lo*lw+lw*.155,y]);Rs.push([xl+(lo+ww)*lw-lw*.155,y])}
-        g.globalAlpha=n.type==='guide'?.4:.75;g.fillStyle=a.col||n.color||(n.type==='guide'?GC.guide:NV.band);g.beginPath();
+        g.globalAlpha=n.type==='guide'?.4:.75;g.fillStyle=a.col||n.bandColor||n.color||(n.type==='guide'?GC.guide:NV.band);g.beginPath();
         for(let k=0;k<Ls.length-1;k++){ // 隣り合う2点の間を1枚の四角にし、向きをそろえて1回で塗る
           const q=[Ls[k],Ls[k+1],Rs[k+1],Rs[k]];let ar=0;for(let j=0;j<4;j++){const p0=q[j],p1=q[(j+1)%4];ar+=p0[0]*p1[1]-p1[0]*p0[1]}
           if(Math.abs(ar)<1e-6)continue;if(ar<0)q.reverse();
@@ -641,7 +642,7 @@ function drawNote(n){
         g.fill();g.globalAlpha=1;continue;
       }
       for(let k=0;k<=S;k++){const u=k/S,e=ease(a.curve,u),y=yB(a.beat+(b.beat-a.beat)*u),lo=a.lane+(b.lane-a.lane)*e,ww=a.w+(b.w-a.w)*e;Ls.push([xl+lo*lw+lw*.155,y]);Rs.push([xl+(lo+ww)*lw-lw*.155,y])}
-      g.globalAlpha=n.type==='guide'?.4:.75;g.fillStyle=a.col||n.color||(n.type==='guide'?GC.guide:NV.band);g.beginPath();
+      g.globalAlpha=n.type==='guide'?.4:.75;g.fillStyle=a.col||n.bandColor||n.color||(n.type==='guide'?GC.guide:NV.band);g.beginPath();
       Ls.forEach((p,k)=>k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));
       Rs.reverse().forEach(p=>g.lineTo(p[0],p[1]));
       g.closePath();g.fill();g.globalAlpha=1;
@@ -1522,10 +1523,24 @@ function listUI(box,arr,fields,fixFirst){
 }
 const addAt=(arr,make)=>mod(()=>{const b=Math.max(0,snapB(sb));if(!arr.some(q=>q.beat===b)){arr.push(make(b));arr.sort((x,y)=>x.beat-y.beat)}});
 const SW_DEF=['#ff5fa8','#ffd24a','#2ec4ff','#7cff6b','#b57bff','#ff8a3d','#ffffff','#ff4d4d'],SW_KEY='chart-editor-palette',SW_MAX=24;
-let SW=SW_DEF.slice(),palOpen=false; // よく使う色。自分用に追加・変更・削除でき、ブラウザに保存される
+let SW=SW_DEF.slice(); // よく使う色。自分用に追加・変更・削除でき、ブラウザに保存される
 try{const q=JSON.parse(localStorage.getItem(SW_KEY)||'null');if(Array.isArray(q))SW=q.map(cNorm).filter(Boolean).slice(0,SW_MAX)}catch(e){}
 const swSave=()=>{try{localStorage.setItem(SW_KEY,JSON.stringify(SW))}catch(e){}};
-function swAdd(h){h=cNorm(h);if(!h)return;if(SW.includes(h)){msg('その色はすでに登録されています');return}if(SW.length>=SW_MAX){msg('よく使う色は最大'+SW_MAX+'色までです');return}SW.push(h);swSave();panels()}
+const swChanged=()=>{swSave();renderPal();panels()}; // 保存して、左パネルと、各ノーツの色の欄の並びを作り直す
+function swAdd(h){h=cNorm(h);if(!h)return;if(SW.includes(h)){msg('その色はすでに登録されています');return}if(SW.length>=SW_MAX){msg('よく使う色は最大'+SW_MAX+'色までです');return}SW.push(h);swChanged()}
+function renderPal(){ // 左パネル「よく使う色」: 色の変更・◀▶で並べ替え・✕で削除・追加・初期値
+  const box=$('palL');if(!box)return;box.replaceChildren();
+  const pr=mk('div',{className:'r'});pr.style.cssText='flex-wrap:wrap;gap:6px 8px';
+  if(!SW.length)pr.append(mk('span',{className:'m',textContent:'(登録なし)'}));
+  SW.forEach((v,i)=>{const w=mk('span');w.style.cssText='display:inline-flex;align-items:center;gap:1px';
+    const ci=mk('input',{type:'color',value:v});ci.onchange=()=>{const h=cNorm(ci.value);if(!h)return;if(SW.some((z,j)=>j!==i&&z===h)){msg('その色はすでに登録されています');renderPal();return}SW[i]=h;swChanged()};
+    const mv=(d,t)=>{const bt=mk('button',{textContent:t,title:d<0?'左へ':'右へ',onclick:()=>{const j=i+d;[SW[i],SW[j]]=[SW[j],SW[i]];swChanged()}});bt.disabled=i+d<0||i+d>=SW.length;return bt};
+    w.append(ci,mv(-1,'◀'),mv(1,'▶'),mk('button',{textContent:'✕',title:'この色を削除',onclick:()=>{SW.splice(i,1);swChanged()}}));pr.append(w)});
+  const ad=mk('div',{className:'r'}),nc=mk('input',{type:'color',value:'#ffffff'});
+  ad.append(nc,mk('button',{textContent:'＋ この色を追加',onclick:()=>swAdd(nc.value)}),mk('button',{textContent:'初期値に戻す',onclick:()=>{if(confirm('よく使う色を初期の8色に戻しますか?')){SW=SW_DEF.slice();swChanged()}}}));
+  box.append(mk('div',{className:'m',textContent:'色の枠をクリックして変更、◀▶で並べ替え、✕で削除。ここでの並びが、ノーツの色の欄にそのまま出ます。'}),pr,ad);
+}
+renderPal();
 let colOpen=false,pickCb=null;
 function cNorm(t){t=(t||'').trim().toLowerCase();if(t&&t[0]!=='#')t='#'+t;if(/^#[0-9a-f]{3}$/.test(t))t='#'+[...t.slice(1)].map(ch=>ch+ch).join('');return /^#[0-9a-f]{6}$/.test(t)?t:null}
 function cRgb(h){const t=cNorm(h)||'#ff5fa8';return [1,3,5].map(i=>parseInt(t.substr(i,2),16))}
@@ -1552,7 +1567,6 @@ function colUI(get,set){
   hx.onchange=()=>{const h=cNorm(hx.value);if(h)apply(h);else{msg('色は #rgb か #rrggbb で入力してください');hx.value=get()||''}};
   r1.append(c,hx,mk('button',{textContent:'スポイト',title:'色を拾う',onclick:()=>pickColor(apply)}),mk('button',{textContent:'×',title:'色を解除',onclick:()=>apply(undefined)}));
   for(const v of SW){const b=mk('button',{className:'sw',title:v,onclick:()=>apply(v)});b.style.background=v;r2.append(b)}
-  r2.append(mk('button',{textContent:'＋',title:'いまの色を「よく使う色」に追加',onclick:()=>{const h=cNorm(get());if(h)swAdd(h);else msg('先にノーツの色を決めてから押してください(下の「よく使う色を編集」でも追加できます)')}}));
   const d=mk('details'),sm=mk('summary',{textContent:'数値で指定(RGB / HSL)'});sm.style.fontWeight='400';d.append(sm);d.open=colOpen;d.ontoggle=()=>{colOpen=d.open};
   const [r0,g0,b0]=cRgb(cur()),[H,S,L]=cHsl(r0,g0,b0);
   const num=(l,v,max,fn)=>{const i=mk('input',{type:'number',min:0,max,step:1,value:v});i.style.width='52px';i.onchange=()=>{const n=parseFloat(i.value);if(!isNaN(n))fn(Math.max(0,Math.min(max,n)))};return [lab(l),i]};
@@ -1560,16 +1574,7 @@ function colUI(get,set){
   rw.append(...num('R',r0,255,v=>apply(cHex(v,g0,b0))),...num('G',g0,255,v=>apply(cHex(r0,v,b0))),...num('B',b0,255,v=>apply(cHex(r0,g0,v))));
   hw.append(...num('H',H,360,v=>apply(cFromHsl(v,S,L))),...num('S',S,100,v=>apply(cFromHsl(H,v,L))),...num('L',L,100,v=>apply(cFromHsl(H,S,v))));
   d.append(rw,hw);
-  const pe=mk('details'),ps_=mk('summary',{textContent:'よく使う色を編集'});ps_.style.fontWeight='400';pe.append(ps_);pe.open=palOpen;pe.ontoggle=()=>{palOpen=pe.open};
-  const pr=mk('div',{className:'r'});pr.style.flexWrap='wrap';
-  SW.forEach((v,i)=>{const w=mk('span');w.style.cssText='display:inline-flex;align-items:center;gap:1px';
-    const ci=mk('input',{type:'color',value:v});ci.onchange=()=>{const h=cNorm(ci.value);if(!h)return;if(SW.some((z,j)=>j!==i&&z===h)){msg('その色はすでに登録されています');panels();return}SW[i]=h;swSave();panels()};
-    w.append(ci,mk('button',{textContent:'✕',title:'この色を削除',onclick:()=>{SW.splice(i,1);swSave();panels()}}));pr.append(w)});
-  const pb=mk('div',{className:'r'});
-  pb.append(mk('button',{textContent:'＋色を追加',onclick:()=>{const h=cNorm(get())||'#ffffff';if(SW.includes(h)){const alt=['#00e5ff','#ff00aa','#aaff00','#ffaa00','#8888ff','#cccccc'].find(z=>!SW.includes(z));swAdd(alt||'#808080')}else swAdd(h)}}),
-    mk('button',{textContent:'初期値に戻す',onclick:()=>{if(confirm('よく使う色を初期の8色に戻しますか?')){SW=SW_DEF.slice();swSave();panels()}}}));
-  pe.append(pr,pb);
-  box.append(r1,r2,d,pe);return [box];
+  box.append(r1,r2,d);return [box];
 }
 function noteForm(){fillForm($('nf'))}
 function bulkForm(b){
@@ -1577,6 +1582,7 @@ function bulkForm(b){
   row(mk('b',{textContent:ms.length+'個選択中'+(evs.length?' + マーカー'+evs.length+'個':'')}));
   row(mk('button',{textContent:'CRITにする',onclick:()=>mod(()=>ms.forEach(n=>{if(n.type!=='damage')n.crit=true}))}),mk('button',{textContent:'CRIT解除',onclick:()=>mod(()=>ms.forEach(n=>delete n.crit))}));
   row(lab('色'),...colUI(()=>undefined,v=>ms.forEach(n=>{if(v)n.color=v;else delete n.color})));
+  if(ms.some(isPts))row(lab('帯の色'),...colUI(()=>undefined,v=>ms.forEach(n=>{if(!isPts(n))return;if(v)n.bandColor=v;else delete n.bandColor}))); // スライド/ガイドの帯だけ
   const s_=mk('select');['',...Object.keys(C.layers)].forEach(v=>s_.append(mk('option',{value:v,textContent:v||'基本のレイヤー'})));
   s_.onchange=()=>mod(()=>ms.forEach(n=>{if(s_.value)n.layer=s_.value;else delete n.layer}));row(lab('レイヤー'),s_);
   row(mk('button',{textContent:'左右反転(Ctrl+F)',onclick:()=>flipNotes(ms,'h')}),mk('button',{textContent:'上下反転(Ctrl+Shift+F)',onclick:()=>flipNotes(ms,'v')}));
@@ -1649,7 +1655,7 @@ function pointForm(b){
   const idx=z=>z.n.points.indexOf(z.p),isLast=z=>idx(z)===z.n.points.length-1,isIn=z=>idx(z)>0&&!isLast(z);
   const slO=(o,l,key,opts)=>{const s=mk('select');opts.forEach(([v,t])=>s.append(mk('option',{value:v,textContent:t,selected:String(o[key]??'')===v})));s.onchange=()=>mod(()=>{if(s.value)o[key]=s.value;else delete o[key]});return [lab(l),s]};
   const chkO=(o,l,key)=>{const c=mk('input',{type:'checkbox',checked:!!o[key]});c.onchange=()=>mod(()=>{if(c.checked)o[key]=true;else delete o[key]});return [lab(l),c]};
-  const setCol=(o,key)=>[lab(key==='color'?'色':key==='headColor'?'始点色':'終点色'),...colUI(()=>o[key],v=>{if(v)o[key]=v;else delete o[key]})];
+  const setCol=(o,key,t)=>[lab(t||(key==='color'?'色':key==='headColor'?'始点色':key==='bandColor'?'帯の色(全体)':'終点色')),...colUI(()=>o[key],v=>{if(v)o[key]=v;else delete o[key]})];
   const bk=mk('button',{textContent:'スライド全体を編集',onclick:()=>{ps=[];panels();draw()}}),cpy=mk('button',{textContent:'点をコピー',onclick:copyPts}),del=mk('button',{textContent:'選択した点を削除',onclick:delSel});
   if(L.length===1){
     const z=L[0],p=z.p,n=z.n,a=n.points,i=idx(z),first=i===0,last=isLast(z);
@@ -1663,7 +1669,7 @@ function pointForm(b){
     row(...pn('拍','beat'),...pn('レーン','lane'),...pn('幅','width'));
     if(!last){row(...slO(p,'次までの曲線','curve',CVO));
       row(lab('次の点まで'),mk('button',{textContent:'ギザギザ',onclick:()=>shapeSeg(n,p,'zig')}),mk('button',{textContent:'カーブ',onclick:()=>shapeSeg(n,p,'curve')}),mk('button',{textContent:'逆カーブ',onclick:()=>shapeSeg(n,p,'rcurve')}))}
-    row(...setCol(p,'color'));
+    row(...setCol(p,'color',last?'色':'次の点までの色'));if(isPts(n))row(...setCol(n,'bandColor'));
     if(!first&&!last)row(...chkO(p,'中継点にする','relay'));
     if(first){row(...slO(n,'始点','head',[['','既定: '+NMT[n.type==='guide'?'none':'tap']],...['tap','flick','trace','damage','none'].map(v=>[v,NMT[v]])]));row(...chkO(n,'始点CRIT','headCrit'));row(...setCol(n,'headColor'))}
     if(last){row(...slO(n,'終点','tail',[['','既定: '+NMT[n.type==='slide'?'hold':'none']],...['hold','tap','flick','trace','damage','none'].map(v=>[v,NMT[v]])]));row(...chkO(n,'終点CRIT','tailCrit'));row(...setCol(n,'tailColor'))}
@@ -1695,7 +1701,7 @@ function fillForm(b){
   row(mk('b',{textContent:n.type}));
   const colRow=(l,key)=>row(lab(l),...colUI(()=>n[key],v=>{if(v)n[key]=v;else delete n[key]}));
   if(!isPts(n))row(...num('拍','beat'),...num('レーン','lane'),...num('幅','width',true));
-  row(...chk('CRIT','crit'));colRow('色','color');
+  row(...chk('CRIT','crit'));colRow(band?'色(全体)':'色','color');if(band)colRow('帯の色','bandColor'); // 帯の色: 帯だけの色(始点・終点の色は変わらない)。点ごとの色があればそちらが優先
   row(...sl('レイヤー','layer',['',...Object.keys(C.layers)]));
   if(!band)row(...num('移動元レーン','from',true),...num('開始(拍前)','moveAt',true),...num('移動(拍)','moveLen',true));
   if(band){
@@ -1822,7 +1828,7 @@ function chartFromText(t){ // 文字列 → 譜面。読めなければ理由つ
   return o;
 }
 const PUI={open:false,el:null,ta:null,er:null};
-function pClose(){PUI.open=false;if(PUI.el)PUI.el.style.display='none'}
+function pClose(){PUI.open=false;if(PUI.ta)PUI.ta.blur();if(PUI.el)PUI.el.style.display='none'} // 閉じたあとすぐショートカットが効くように、入力欄のフォーカスを外す
 function pOpen(){
   if(!PUI.el){
     const el=mk('div');el.style.cssText='position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:12px;box-sizing:border-box';
