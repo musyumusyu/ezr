@@ -695,10 +695,11 @@ function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤ�
   if(ms.includes(n)||n===sel){g.strokeStyle=CS['--fg'];g.lineWidth=2;g.setLineDash([4,3]);g.strokeRect(b.x-2,b.y,b.w+4,b.h);g.setLineDash([]);if((n===sel&&ms.length<=1)||ms.length>1)grips(n)}
   if(n.layer!==undefined&&!yAlt){g.fillStyle=CS['--mut'];g.font='10px sans-serif';g.textAlign='left';g.fillText(n.layer,b.x+b.w+4,b.y+11)} // yAltがあるのはプレビュー。ノーツの横のレイヤー名は、編集画面だけに出す
 }
-function drawScene(E){ // E=[{n,ya}]。ya はプレビューのソフラン用の縦位置関数(編集画面は無し)
+function drawScene(E,part){ // E=[{n,ya}]。ya はプレビューのソフラン用の縦位置関数(編集画面は無し)。part: 'band'=帯だけ / 'top'=ノーツ本体と選択枠だけ / 省略=両方
   const ix=new Map();C.notes.forEach((n,i)=>ix.set(n,i));const oy=yAlt,Y=e=>{yAlt=e.ya!==undefined?e.ya:oy};
   try{
-    E.filter(e=>isPts(e.n)).map(e=>[e,zKey(nStart(e.n)),ix.get(e.n)??0]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).forEach(([e])=>{Y(e);drawBand(e.n)});
+    if(part!=='top')E.filter(e=>isPts(e.n)).map(e=>[e,zKey(nStart(e.n)),ix.get(e.n)??0]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).forEach(([e])=>{Y(e);drawBand(e.n)});
+    if(part==='band')return;
     const it=[];
     for(const e of E){const n=e.n,i=ix.get(n)??0;
       if(isPts(n)){const pts=bandPts(n);if(!pts.length)continue;
@@ -752,15 +753,19 @@ function draw(){
       for(const q of C.layers[nm]){const yy=yB(q.beat)+11+12*k;if(yy<-14||yy>H+14)continue;g.fillText(nm+'×'+q.speed+(q.ramp?'~':''),xl+w+6,yy)}}
     g.globalAlpha=1}
   const isDim=n=>(n.layer||'')!==(nlayer||'')&&!ms.includes(n); // 選択中のレイヤー(「なし」含む)以外のノーツは薄く
-  if(C.notes.some(isDim)){ // 別キャンバスに描いて半透明で重ねる
+  const dimE=[],norE=[]; // 画面に出ているノーツ(薄く表示する別レイヤー / 通常)
+  for(const n of C.notes){const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;(isDim(n)?dimE:norE).push({n})}
+  const drawDim=part=>{ // 別レイヤーは別キャンバスに描いて半透明で重ねる
+    if(!dimE.length)return;
     const dpr=devicePixelRatio||1;DIMC=DIMC||document.createElement('canvas');
     if(DIMC.width!==cv.width||DIMC.height!==cv.height){DIMC.width=cv.width;DIMC.height=cv.height}
     const x2=DIMC.getContext('2d');x2.setTransform(1,0,0,1,0,0);x2.clearRect(0,0,DIMC.width,DIMC.height);x2.setTransform(dpr,0,0,dpr,0,0);
     const mainG=g;g=x2;
-    try{const E=[];for(const n of C.notes){if(!isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;E.push({n})}drawScene(E)}finally{g=mainG}
+    try{drawScene(dimE,part)}finally{g=mainG}
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=.3;g.drawImage(DIMC,0,0);g.restore();
-  }
-  {const E=[];for(const n of C.notes){if(isDim(n))continue;const b=bbox(n);if(b.y+b.h<-10||b.y>H+10)continue;E.push({n})}drawScene(E)}
+  };
+  // 帯(ロング系)は、薄い別レイヤーのものも含めて、ぜんぶ先に描く。ノーツ本体はそのあと(=帯は必ずノーツの下)
+  drawDim('band');drawScene(norE,'band');drawDim('top');drawScene(norE,'top');
   if(CNT.show){const [clo,chi]=cntBounds();g.lineWidth=1;g.strokeStyle=CS['--bg'];
     for(const n of C.notes)for(const j of judgePts(n)){if(j.k==='damage'&&!CNT.damage)continue;if(j.b<b0||j.b>b1)continue;
       let cx;if(isPts(n)){const q=bandAt(n,j.b);if(!q)continue;cx=xl+(q.lo+q.w/2)*lw}else cx=xl+(n.lane+(n.width||1)/2)*lw;
