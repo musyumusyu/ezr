@@ -99,7 +99,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 <div id="pvCtl">
 <div class="r" id="pvHd" style="justify-content:space-between;cursor:move;touch-action:none;user-select:none" title="ドラッグで移動 / ダブルクリックで元の位置へ"><b>プレビュー ⠿</b><span style="display:flex;gap:4px"><button id="pvMult" title="プレビュー左上の倍率(全体・レイヤーごと)を、まとめて表示/非表示">倍率</button><button id="pvBar" title="スライダーなどの操作部だけ閉じる/開く">▾</button><button id="pvX" title="プレビューを閉じる">✕</button></span></div>
 <div id="pvSet">
-<div class="r"><label>ノーツ速度 <input type="range" id="pvS" min="1" max="20" step="0.5" style="width:96px;padding:0"></label><span id="pvSv" class="m"></span></div>
+<div class="r"><label title="1.0 = 倍率が×1のとき、1秒でプレビュー画面の高さの半分だけ進む">ノーツ速度 <input type="range" id="pvS" min="0.1" max="5" step="0.1" style="width:96px;padding:0"></label><span id="pvSv" class="m"></span></div>
 <div class="r"><label>幅 <input type="range" id="pvW" min="200" max="640" step="10" style="width:110px;padding:0"></label><span id="pvWv" class="m"></span></div>
 <div class="r"><label>画面の高さ <input type="range" id="pvH" min="160" max="900" step="10" style="width:96px;padding:0"></label><span id="pvHv" class="m"></span></div>
 <div class="r"><label>判定ラインの高さ <input type="range" id="pvJ" min="4" max="60" step="1" style="width:88px;padding:0"></label><span id="pvJv" class="m"></span></div>
@@ -131,7 +131,7 @@ let C=newChart(),hist=[],fut=[],sel=null,tool='tap',snapN=16,laneN=1,mvMode='ste
 let TM=[],G={xl:84,lw:60,jy:400,w:240},CS={},W=0,H=0,env=null,envDt=.005,gmax=1,audioBuf=null,actx=null,src=null,songGain=null,playing=false,pT0=0,pSec0=0,lastB=0,mt=0;
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.notes)C=fix(s)}catch(e){}
 const cv=$('cv');let g=cv.getContext('2d');
-let selEv=null,evs=[],NS=0,MK=[],ms=[],mq=null,evIn=null,clip=null,ps=[],ptClip=null,clipKind='';
+let selEv=null,evs=[],NS=0,MK=[],ms=[],mq=null,evIn=null,clip=null,eclip=[],ps=[],ptClip=null,clipKind='';
 const mk=(tag,p={},kids=[])=>{const e=document.createElement(tag);Object.assign(e,p);kids.forEach(k=>e.append(k));return e};
 const lab=t=>mk('span',{textContent:t});
 function msg(t){$('msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('msg').textContent='',4000)}
@@ -305,11 +305,12 @@ function cntUpdate(){
   cntEl.append(mk('div',{textContent:'うちクリティカル: '+r.crit+(CNT.damage?'':'  (ダメージは合計に含めない)')}));
 }
 // ===== ゲーム画面プレビュー(ソフラン・レイヤー反映) =====
-const PV={hs:6,w:320,h:440,jl:18,mode:'mul',open:null,key:'',fn:{},we:320,bars:true,mult:true,px:null,py:null}; // bars=操作部(スライダー)を出す / px,py=移動したパネルの位置(nullなら右端)
+const PV={hs:1,w:320,h:440,jl:18,mode:'mul',open:null,key:'',fn:{},we:320,bars:true,mult:true,px:null,py:null}; // bars=操作部(スライダー)を出す / px,py=移動したパネルの位置(nullなら右端)
 for(const key of ['chart-editor-pv','chart-editor-pv2'])try{const o=JSON.parse(localStorage.getItem(key)); // 旧版の保存値は速さ・判定線・開閉だけ引き継ぎ、大きさは新しい既定値から
-  if(o){if(o.hs>=1&&o.hs<=20)PV.hs=o.hs;if(key==='chart-editor-pv2'){if(o.w>=200&&o.w<=640)PV.w=o.w;if(o.h>=160&&o.h<=900)PV.h=o.h}if(o.jl>=4&&o.jl<=60)PV.jl=o.jl;if(o.mode==='solo')PV.mode='solo';if(typeof o.open==='boolean')PV.open=o.open;if(key==='chart-editor-pv2'){if(o.bars===false)PV.bars=false;if(o.mult===false)PV.mult=false;if(typeof o.px==='number'&&typeof o.py==='number'){PV.px=o.px;PV.py=o.py}}}}catch(e){}
+  if(o){if(o.hv===2){if(o.hs>=0.1&&o.hs<=5)PV.hs=o.hs}else if(o.hs>=1&&o.hs<=20)PV.hs=Math.max(0.1,Math.min(5,Math.round(o.hs*40/((key==='chart-editor-pv2'&&o.h>=160&&o.h<=900?o.h:440)/2)*10)/10)); // 旧版の速さ(hs×40px/秒)を、今の見た目に近い値へ換算
+    if(key==='chart-editor-pv2'){if(o.w>=200&&o.w<=640)PV.w=o.w;if(o.h>=160&&o.h<=900)PV.h=o.h}if(o.jl>=4&&o.jl<=60)PV.jl=o.jl;if(o.mode==='solo')PV.mode='solo';if(typeof o.open==='boolean')PV.open=o.open;if(key==='chart-editor-pv2'){if(o.bars===false)PV.bars=false;if(o.mult===false)PV.mult=false;if(typeof o.px==='number'&&typeof o.py==='number'){PV.px=o.px;PV.py=o.py}}}}catch(e){}
 if(PV.open===null)PV.open=window.innerWidth>=1100; // 初回は広い画面だけ開く
-const pvSave=()=>{try{localStorage.setItem('chart-editor-pv2',JSON.stringify({hs:PV.hs,w:PV.w,h:PV.h,jl:PV.jl,mode:PV.mode,open:PV.open,bars:PV.bars,mult:PV.mult,px:PV.px,py:PV.py}))}catch(e){}};
+const pvSave=()=>{try{localStorage.setItem('chart-editor-pv2',JSON.stringify({hv:2,hs:PV.hs,w:PV.w,h:PV.h,jl:PV.jl,mode:PV.mode,open:PV.open,bars:PV.bars,mult:PV.mult,px:PV.px,py:PV.py}))}catch(e){}};
 function pvLayout(){ // 開閉・位置・大きさを反映(操作部は固定サイズ。画面部だけ幅・高さが変わるので、バーを動かしても操作部は動かない)
   const mw=$('main').clientWidth||W||900,mh=cv.clientHeight||H||600;
   PV.we=Math.max(160,Math.min(PV.w,Math.floor(mw*0.6)-24));
@@ -391,7 +392,7 @@ function drawPreview(){
   const d=Math.min(devicePixelRatio||1,2),w=cvp.clientWidth,h=cvp.clientHeight;if(!w||!h)return;
   if(cvp.width!==Math.round(w*d)||cvp.height!==Math.round(h*d)){cvp.width=Math.round(w*d);cvp.height=Math.round(h*d)}
   const x=cvp.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
-  const L=C.lanes,xl=6,lw=(w-12)/L,top=6,jy=Math.round(h*(1-PV.jl/100)),kpx=PV.hs*40,tNow=b2s(sb); // 落ちる速さ=倍率1のとき 1秒あたり hs×40 px
+  const L=C.lanes,xl=6,lw=(w-12)/L,top=6,jy=Math.round(h*(1-PV.jl/100)),kpx=PV.hs*h/2,tNow=b2s(sb); // 落ちる速さ: 倍率が×1で、速度1.0のとき、1秒あたりプレビュー画面の高さの半分(px)
   const og=g,oG=G,oms=ms,osel=sel,ops=ps,oy=yAlt;pvSync();const sNc={},yAs={}; // sNc: レイヤーごとの現在位置(フレーム内で使い回す)
   g=x;G={xl,lw,jy,w:lw*L};ms=[];sel=null;ps=[];
   try{
@@ -1151,17 +1152,31 @@ function laneShiftFor(list){ // list=[{lane,width}]。コピーした全体の�
   let l0=Infinity,l1=-Infinity;for(const o of list){l0=Math.min(l0,o.lane);l1=Math.max(l1,o.lane+(o.width||1))}
   const dl=roundL((hov.x-G.xl)/G.lw-(l0+l1)/2);return R6(Math.max(-l0,Math.min(R6(C.lanes-l1),dl)));
 }
-function copySel(){if(!ms.length){msg('コピーするノーツを選択してください');return}clip=JSON.parse(JSON.stringify(ms));clipKind='note';msg(ms.length+'個コピーしました')}
+function copySel(){ // 選んでいるノーツと、BPM・拍子・ソフラン・レイヤー別ソフランのマーカーを、まとめてコピー
+  const E=evs.map(m=>({kind:m.kind,layer:m.kind==='layer'?Object.keys(C.layers).find(k=>C.layers[k]===m.arr):undefined,obj:JSON.parse(JSON.stringify(m.obj))}));
+  if(!ms.length&&!E.length){msg('コピーするノーツやマーカーを選択してください');return}
+  clip=JSON.parse(JSON.stringify(ms));eclip=E;clipKind='note';
+  msg((ms.length?ms.length+'個のノーツ':'')+(ms.length&&E.length?'と':'')+(E.length?E.length+'個のマーカー':'')+'をコピーしました');
+}
 function pasteClip(){
-  if(!clip||!clip.length)return;
-  const b0=Math.min(...clip.map(nbeat)),at=Math.max(0,snapB(hov&&!playing?hov.beat:playing?sb:bY(cv.clientHeight/2))),db=R6(at-b0),add=[];let skip=0; // ポインタが外にあるときは、見えている範囲の真ん中に貼る
-  const dl=laneShiftFor(clip.flatMap(n=>n.type==='long'?[]:isPts(n)?n.points:[n]));
+  if(!(clip&&clip.length)&&!eclip.length)return;
+  const bs=[...clip.map(nbeat),...eclip.map(e=>e.obj.beat)];
+  const b0=Math.min(...bs),at=Math.max(0,snapB(hov&&!playing?hov.beat:playing?sb:bY(cv.clientHeight/2))),db=R6(at-b0),add=[],addE=[];let skip=0,skipE=0; // ポインタが外にあるときは、見えている範囲の真ん中に貼る
+  const dl=clip.length?laneShiftFor(clip.flatMap(n=>n.type==='long'?[]:isPts(n)?n.points:[n])):0;
   mod(()=>{
     for(const n of clip){const c=JSON.parse(JSON.stringify(n));if(isPts(c)){c.points.forEach(p=>{p.beat=R6(p.beat+db);p.lane=R6(p.lane+dl)});if(c.relays)c.relays=c.relays.map(v=>R6(v+db))}else{c.beat=R6(c.beat+db);if(c.type!=='long'){c.lane=R6(c.lane+dl);if(c.from!==undefined)c.from=R6(c.from+dl)}}
       if(clash(cellsOf(c),[]))skip++;else{C.notes.push(c);add.push(c)}}
-    ms=add;sel=add.length===1?add[0]:null;
+    for(const e of eclip){ // マーカーは、同じ拍に同じ種類があれば置き換える(手で置くときと同じ)
+      const arr=e.kind==='tempo'?C.tempo:e.kind==='meter'?C.meter:e.kind==='scroll'?C.scroll:C.layers[e.layer];
+      if(!arr){skipE++;continue}
+      const o=JSON.parse(JSON.stringify(e.obj));o.beat=R6(o.beat+db);
+      const i=arr.findIndex(q=>Math.abs(q.beat-o.beat)<1e-9);if(i>=0)arr[i]=o;else{arr.push(o);arr.sort((x,y)=>x.beat-y.beat)}
+      addE.push({kind:e.kind,arr,obj:o});
+    }
+    ms=add;sel=add.length===1?add[0]:null;ps=[];evs=addE;selEv=addE[0]||null;
   });
-  if(skip)msg(skip+'個は重なるため貼り付けませんでした');
+  if(skip)msg(skip+'個のノーツは重なるため貼り付けませんでした');
+  else if(skipE)msg(skipE+'個のマーカーは、レイヤーがないため貼り付けませんでした');
 }
 // --- 数字のその場編集
 function closeEv(){if(evIn){const e=evIn;evIn=null;e.remove()}}
