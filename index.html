@@ -35,7 +35,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 .r{display:flex;gap:4px;align-items:center;margin:3px 0;flex-wrap:wrap}
 .m{color:var(--mut);font-size:12px;line-height:1.6}
 #st{display:inline-block;width:215px;white-space:nowrap;overflow:hidden;vertical-align:bottom;font-variant-numeric:tabular-nums}#msg{display:inline-block;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}#tools button,#tools2 button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:2px 4px;min-width:62px;font-size:11px;line-height:1.15}#tools canvas,#tools2 canvas{flex:none;width:56px;height:40px;min-height:0;cursor:pointer}
-#pvPanel{position:absolute;right:6px;z-index:5;display:none;flex-direction:column;align-items:flex-end;gap:4px}#pvCtl,#pvBody{background:var(--pn);border:1px solid var(--ln);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);padding:6px;box-sizing:border-box}#pvCtl{width:224px}#pvTab{position:absolute;right:0;z-index:5;display:none;border-radius:8px 0 0 8px}
+#pvPanel{scrollbar-width:none}#pvPanel::-webkit-scrollbar{display:none}#pvPanel{position:absolute;right:6px;z-index:5;display:none;flex-direction:column;align-items:flex-end;gap:4px}#pvCtl,#pvBody{background:var(--pn);border:1px solid var(--ln);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);padding:6px;box-sizing:border-box}#pvCtl{width:224px}#pvTab{position:absolute;right:0;z-index:5;display:none;border-radius:8px 0 0 8px}
 #evb{gap:6px;align-items:center}.sw{width:16px;height:16px;padding:0;border-radius:4px}input[type=color]{width:34px;height:24px;padding:1px}
 #logRow{flex:0 0 100%;display:flex;align-items:center;gap:10px;height:20px;line-height:20px;overflow:hidden} /* ログ専用の1行。メッセージが出入りしても、ツールバーの高さが変わらない */
 #msg{color:var(--ac);flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#st{color:var(--mut);margin-left:auto;flex:none;white-space:nowrap}
@@ -246,9 +246,9 @@ $('fSE').onchange=async e=>{const f=e.target.files[0];if(!f||!seTarget){e.target
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const ab=await f.arrayBuffer();idbPut('se:'+seTarget,{name:f.name,data:ab.slice(0)});const buf=await actx.decodeAudioData(ab);SEB[seTarget]={buf,name:f.name};seUI();msg('SE: '+f.name)}
   catch(x){msg('音声を読み込めません')}e.target.value=''};
 // ===== ノーツ数カウント =====
-const CNT={from:null,to:null,tick:.5,relay:true,damage:false,rel:false,show:false},CJ=['tap','flick','trace','damage'];
-try{const o=JSON.parse(localStorage.getItem('chart-editor-cnt'));if(o){if([0,.25,.5,1].includes(o.tick))CNT.tick=o.tick;CNT.relay=o.relay!==false;CNT.damage=!!o.damage;CNT.rel=!!o.rel}}catch(e){}
-const cntSave=()=>{try{localStorage.setItem('chart-editor-cnt',JSON.stringify({tick:CNT.tick,relay:CNT.relay,damage:CNT.damage,rel:CNT.rel}))}catch(e){}};
+const CNT={from:null,to:null,tick:.5,relay:true,damage:true,rel:false,show:false},CJ=['tap','flick','trace','damage'];
+try{const o=JSON.parse(localStorage.getItem('chart-editor-cnt'));if(o){if([0,.25,.5,1].includes(o.tick))CNT.tick=o.tick;CNT.relay=o.relay!==false;CNT.rel=!!o.rel}}catch(e){}
+const cntSave=()=>{try{localStorage.setItem('chart-editor-cnt',JSON.stringify({tick:CNT.tick,relay:CNT.relay,rel:CNT.rel}))}catch(e){}};
 function judgePts(n){ // [{b:拍,k:種類,s:出どころ(s単体/h始点/t終点/r中継/i途中),c:CRIT}]
   const o=[];
   if(!isPts(n)){if(CJ.includes(n.type))o.push({b:n.beat,k:n.type,s:'s',c:!!n.crit});return o}
@@ -284,8 +284,7 @@ function cntUI(){
   const tk=mk('select');[[.5,'8分'],[.25,'16分'],[1,'4分'],[0,'なし']].forEach(([v,t])=>tk.append(mk('option',{value:v,textContent:t,selected:CNT.tick===v})));
   tk.onchange=()=>{CNT.tick=+tk.value;cntSave();cntUpdate();draw()};
   const rl=mk('input',{type:'checkbox',checked:CNT.relay});rl.onchange=()=>{CNT.relay=rl.checked;cntSave();cntUpdate();draw()};
-  const dm=mk('input',{type:'checkbox',checked:CNT.damage});dm.onchange=()=>{CNT.damage=dm.checked;cntSave();cntUpdate();draw()};
-  row(lab('8分判定'),tk);row(rl,lab('中継点を数える'),dm,lab('ダメージを数える'));
+  row(lab('8分判定'),tk);row(rl,lab('中継点を数える'));
   const rv=mk('input',{type:'checkbox',checked:CNT.rel});rv.onchange=()=>{CNT.rel=rv.checked;cntSave();cntUpdate();draw()};
   const sh=mk('input',{type:'checkbox',checked:CNT.show});sh.onchange=()=>{CNT.show=sh.checked;draw()};
   row(rv,lab('8分判定を始点基準にする'));row(sh,lab('判定点を譜面に表示'));
@@ -302,20 +301,23 @@ function cntUpdate(){
   grp('始点',r.g.h,['tap','flick','trace','damage']);
   grp('終点',r.g.t,['hold','tap','flick','trace','damage']);
   cntEl.append(mk('div',{textContent:'中継点: '+r.relay+' / 8分判定: '+r.tick}));
-  cntEl.append(mk('div',{textContent:'うちクリティカル: '+r.crit+(CNT.damage?'':'  (ダメージは合計に含めない)')}));
+  cntEl.append(mk('div',{textContent:'うちクリティカル: '+r.crit}));
 }
 // ===== ゲーム画面プレビュー(ソフラン・レイヤー反映) =====
 const PV={hs:1,w:320,h:440,jl:18,mode:'mul',open:null,key:'',fn:{},we:320,bars:true,mult:true,px:null,py:null}; // bars=操作部(スライダー)を出す / px,py=移動したパネルの位置(nullなら右端)
 for(const key of ['chart-editor-pv','chart-editor-pv2'])try{const o=JSON.parse(localStorage.getItem(key)); // 旧版の保存値は速さ・判定線・開閉だけ引き継ぎ、大きさは新しい既定値から
   if(o){if(o.hv===2){if(o.hs>=0.1&&o.hs<=5)PV.hs=o.hs}else if(o.hs>=1&&o.hs<=20)PV.hs=Math.max(0.1,Math.min(5,Math.round(o.hs*40/((key==='chart-editor-pv2'&&o.h>=160&&o.h<=900?o.h:440)/2)*10)/10)); // 旧版の速さ(hs×40px/秒)を、今の見た目に近い値へ換算
-    if(key==='chart-editor-pv2'){if(o.w>=200&&o.w<=640)PV.w=o.w;if(o.h>=160&&o.h<=900)PV.h=o.h}if(o.jl>=4&&o.jl<=60)PV.jl=o.jl;if(o.mode==='solo')PV.mode='solo';if(typeof o.open==='boolean')PV.open=o.open;if(key==='chart-editor-pv2'){if(o.bars===false)PV.bars=false;if(o.mult===false)PV.mult=false;if(typeof o.px==='number'&&typeof o.py==='number'){PV.px=o.px;PV.py=o.py}}}}catch(e){}
+    if(key==='chart-editor-pv2'){if(o.w>=200&&o.w<=640)PV.w=o.w;if(o.h>=160&&o.h<=900)PV.h=o.h}if(o.jl>=4&&o.jl<=60)PV.jl=o.jl;if(o.mode==='solo')PV.mode='solo';if(typeof o.open==='boolean')PV.open=o.open;if(key==='chart-editor-pv2'){if(o.bars===false)PV.bars=false;if(o.mult===false)PV.mult=false;if(typeof o.px==='number'&&typeof o.py==='number'){PV.px=o.px+(o.pc===1?0:Math.max(0,Math.min(o.w>=200&&o.w<=640?o.w:320,640)+12-224));PV.py=o.py}}}}catch(e){}
 if(PV.open===null)PV.open=window.innerWidth>=1100; // 初回は広い画面だけ開く
-const pvSave=()=>{try{localStorage.setItem('chart-editor-pv2',JSON.stringify({hv:2,hs:PV.hs,w:PV.w,h:PV.h,jl:PV.jl,mode:PV.mode,open:PV.open,bars:PV.bars,mult:PV.mult,px:PV.px,py:PV.py}))}catch(e){}};
+const pvSave=()=>{try{localStorage.setItem('chart-editor-pv2',JSON.stringify({hv:2,pc:1,hs:PV.hs,w:PV.w,h:PV.h,jl:PV.jl,mode:PV.mode,open:PV.open,bars:PV.bars,mult:PV.mult,px:PV.px,py:PV.py}))}catch(e){}};
 function pvLayout(){ // 開閉・位置・大きさを反映(操作部は固定サイズ。画面部だけ幅・高さが変わるので、バーを動かしても操作部は動かない)
   const mw=$('main').clientWidth||W||900,mh=cv.clientHeight||H||600;
   PV.we=Math.max(160,Math.min(PV.w,Math.floor(mw*0.6)-24));
   let he=Math.max(120,Math.min(PV.h,mh-(PV.bars?240:90)));
   const moved=PV.px!==null&&PV.py!==null; // つかんで動かしたあとは、レーン側の場所はあけず、ふつうに上に重ねる
+  // 動かしたあとの px は「操作部(スライダーのある所・幅224px固定)の左端」。画面部はそこから左へ広がる。
+  // こうすると、幅や高さのバーを動かしても操作部が動かない(動くとバーの下でつまみがずれて、値が暴れる)。左に入りきらない分は画面部を狭める
+  if(moved){PV.px=Math.max(0,Math.min(mw-224,PV.px));PV.we=Math.max(160,Math.min(PV.we,PV.px+212))}
   PV_RES=PV.open&&!moved?Math.max(PV.we,212)+24:0;const top=(cv.offsetTop+8)+'px';
   $('pvSet').style.display=PV.bars?'':'none';$('pvBar').textContent=PV.bars?'▾':'▸';
   $('pvMult').style.cssText=PV.mult?'background:var(--ac);color:#fff;border-color:var(--ac)':'';$('pvMult').setAttribute('aria-pressed',PV.mult?'true':'false');
@@ -324,9 +326,9 @@ function pvLayout(){ // 開閉・位置・大きさを反映(操作部は固定�
   $('pvTab').style.top=top;$('pvBody').style.width=(PV.we+12)+'px';$('pv').style.height=he+'px';
   const ps_=$('pvPanel').style;
   if(moved){ // 画面の外に出ないよう、ヘッダーが必ず見える範囲に収める
-    const pw=Math.max(224,PV.we+12),mw2=$('main').clientWidth,mh2=$('main').clientHeight;
-    PV.px=Math.max(0,Math.min(mw2-Math.min(pw,mw2)-0,PV.px));PV.py=Math.max(0,Math.min(mh2-40,PV.py));
-    ps_.left=PV.px+'px';ps_.top=PV.py+'px';ps_.right='auto'
+    const mw2=$('main').clientWidth,mh2=$('main').clientHeight;
+    PV.py=Math.max(0,Math.min(mh2-40,PV.py));
+    ps_.left='auto';ps_.right=(mw2-(PV.px+224))+'px';ps_.top=PV.py+'px'
   }else{ps_.left='';ps_.right='6px';ps_.top=top}
   if(PV.open){ // 下にはみ出していたら、プレビュー画面を縮める。小さな画面で縮めきれないときは、パネルの中でスクロール
     const mr=$('main').getBoundingClientRect();ps_.maxHeight=Math.max(120,mr.height-(parseFloat(ps_.top)||0)-6)+'px';ps_.overflowY='auto';
@@ -432,7 +434,7 @@ $('pvBar').onclick=()=>{PV.bars=!PV.bars;pvSave();pvLayout();draw()};
 $('pvMult').onclick=()=>{PV.mult=!PV.mult;pvSave();pvLayout();draw();msg('プレビューの倍率表示: '+(PV.mult?'オン(全体・レイヤーごと)':'オフ'))};
 { // パネルをつかんで移動(ヘッダーをドラッグ)/ ダブルクリックで元の位置へ
   const hd=$('pvHd');let dg=null;
-  hd.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const pr=$('pvPanel').getBoundingClientRect(),mr=$('main').getBoundingClientRect();
+  hd.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const pr=$('pvCtl').getBoundingClientRect(),mr=$('main').getBoundingClientRect();
     dg={id:e.pointerId,dx:e.clientX-pr.left,dy:e.clientY-pr.top,mx:mr.left,my:mr.top};try{hd.setPointerCapture(e.pointerId)}catch(er){}e.preventDefault()});
   hd.addEventListener('pointermove',e=>{if(!dg||e.pointerId!==dg.id)return;PV.px=e.clientX-dg.mx-dg.dx;PV.py=e.clientY-dg.my-dg.dy;pvLayout();draw()});
   const end=e=>{if(dg&&e.pointerId===dg.id){dg=null;pvSave()}};hd.addEventListener('pointerup',end);hd.addEventListener('pointercancel',end);
