@@ -89,7 +89,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
   <label id="lR"><input type="checkbox" id="evRamp"> 滑らか</label>
   <label id="lT">対象 <select id="evTgt"></select></label>
  </span>
- <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label><label title="8分(0.5拍)の格子の上にない通常のタップ(色の指定なし・Cタップでない・スライドの始点/終点でない)を、水色ではなく灰色で表示します"><input type="checkbox" id="rsOn" checked> リズムサポート</label><label title="同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点/終点)を、プレビューでは線でつなぎ、タイムラインでは外枠の色で示します(ダメージは対象外)"><input type="checkbox" id="smOn" checked> 同時押しライン</label>
+ <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label><label title="8分(0.5拍)の格子の上にない通常のタップ(色の指定なし・Cタップでない・スライドの始点/終点でない)を、水色ではなく灰色で表示します"><input type="checkbox" id="rsOn" checked> リズムサポート</label><label title="同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点/終点)を、プレビューでもタイムラインでも薄水色の線でつなぎます(スライドの終点も対象・ダメージは対象外)"><input type="checkbox" id="smOn" checked> 同時押しライン</label>
  <button id="bUn">↶</button><button id="bRe">↷</button><button id="bZm">−</button><button id="bZp">＋</button><input type="range" id="zm" min="0" max="100" step="0.1" title="拡大率" style="width:140px;padding:0;vertical-align:middle"><span id="zmv" class="m" style="display:inline-block;min-width:44px"></span><button id="zRst" title="拡大率を初期値に戻す">初期値</button><button id="bKey" title="キーの割り当てを変える">⌨ キー設定</button>
  <div id="logRow"><span id="msg"></span><span id="st"></span></div>
 </div>
@@ -415,7 +415,7 @@ function drawPreview(){
     }
     const simLines=()=>{ // 同時押しの線: 組のノーツを左から順に結ぶ。縦の位置はレイヤーごとのソフランで決まるので、ずれると斜めになる
       if(!SM.on||!SIMG.length)return;
-      g.save();g.globalAlpha=.55;g.strokeStyle=CS['--fg'];g.lineWidth=Math.max(2,Math.min(4,lw*.06));g.lineCap='round';g.lineJoin='round';
+      g.save();g.strokeStyle=SIM_LINE;g.lineWidth=Math.max(2,Math.min(4,lw*.06));g.lineCap='round';g.lineJoin='round';
       for(const grp of SIMG){
         if(grp.beat<sb-1e-9)continue; // 判定の拍を過ぎた組は出さない(ノーツと同じ)
         const P=grp.ev.map(e=>{const name=e.n.layer&&C.layers[e.n.layer]?e.n.layer:'',f=pvFn(name),sN=sNc[name]??(sNc[name]=pvS(f,tNow));return [xl+(e.lane+e.w/2)*lw,jy-(pvS(f,b2s(e.beat))-sN)*kpx]});
@@ -554,30 +554,27 @@ const GC={tap:'#10c8ff',flick:'#ff66cc',trace:'#b4ff9a',damage:'#a040ff',slide:'
 const RS={on:true,col:'#9a9a9a'};try{if(localStorage.getItem('chart-editor-rs')==='0')RS.on=false}catch(e){}
 const rsGray=n=>RS.on&&n.type==='tap'&&!n.color&&!n.crit&&Math.abs(n.beat*2-Math.round(n.beat*2))>1e-6;
 // ===== 同時押し =====
-// 同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点/終点。ダメージ・ホールド終点・中継点は含めない)の組を作る。
+// 同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点と終点。ダメージ・中継点は含めない)の組を作る。
 // プレビュー: 組をレーンの左から順に線でつなぐ(ソフランやレイヤーで縦の位置がずれると、線は斜めになる)
-// タイムライン: 線ではなく、ノーツの外枠を組ごとに色分け(色は拍だけで決まるので、編集しても他の組の色は変わらない)
+// タイムライン: 同じ拍の横一直線で結ぶ。スライドの終点(ホールド・タップ・フリック・トレース)も組に入れる
 const SM={on:true};try{if(localStorage.getItem('chart-editor-sim')==='0')SM.on=false}catch(e){}
-const SIM_COL=['#ff3b30','#ff9500','#d9b800','#34c759','#00b3a6','#0a84ff','#bf5af2','#ff2d92'];
-let SIMG=[],SIMR=new Map(); // SIMG=同時押しの組 / SIMR=ノーツ→{body,head,tail}の外枠の色
-const simCol=b=>SIM_COL[Math.floor(((b*0.6180339887)%1+1)%1*SIM_COL.length)];
+const SIM_LINE='#8fd8ff'; // 同時押しの線の色(薄水色)
+let SIMG=[]; // SIMG=同時押しの組
 function simBuild(){
-  SIMG=[];SIMR=new Map();if(!SM.on)return;
+  SIMG=[];if(!SM.on)return;
   const M=new Map(),press=t=>t==='tap'||t==='flick'||t==='trace';
   const add=(n,part,beat,lane,w)=>{const k=Math.round(beat*1e6);let a=M.get(k);if(!a){a=[];M.set(k,a)}a.push({n,part,beat,lane,w})};
   for(const n of C.notes){
     if(isPts(n)){const P=bandPts(n);if(!P.length)continue;
       if(press(hdef(n)))add(n,'head',P[0].beat,P[0].lane,P[0].w);
-      if(P.length>1&&press(tdef(n)))add(n,'tail',P[P.length-1].beat,P[P.length-1].lane,P[P.length-1].w);
+      if(P.length>1&&tdef(n)!=='none'&&tdef(n)!=='damage')add(n,'tail',P[P.length-1].beat,P[P.length-1].lane,P[P.length-1].w);
     }else if(press(n.type))add(n,'body',n.beat,n.lane,n.width||1);
   }
   for(const a of M.values()){if(a.length<2)continue;
-    a.sort((x,y)=>(x.lane+x.w/2)-(y.lane+y.w/2));const col=simCol(a[0].beat);
+    a.sort((x,y)=>(x.lane+x.w/2)-(y.lane+y.w/2));
     SIMG.push({beat:a[0].beat,ev:a});
-    for(const e of a){let r=SIMR.get(e.n);if(!r){r={};SIMR.set(e.n,r)}r[e.part]=col}
   }
 }
-const simRing=(n,part)=>SM.on&&!yAlt?(SIMR.get(n)||{})[part]:undefined; // 外枠はタイムラインだけ(プレビューは線)
 const NV={crit:'#ffd21a',dmo:'#ff1010',relay:'#00e68a',relayCrit:'#d9a000',band:'#99ffbb',inner:.5,chs:1.05,cho:4}; // ゲーム側の見た目パラメータ(ノーツ分のみ)
 const pcol=(c,k,t)=>c||(t==='damage'?GC.damage:k?NV.crit:GC[t]||GC.tap);
 function rr(x,y,w,h,r){w=Math.max(0,w);h=Math.max(0,h);r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
@@ -700,12 +697,12 @@ function drawBand(n){ // 帯だけ
 function drawHeadOf(n,pts){
   const {xl,lw}=G,hk=hdef(n),p0=pts[0];
     const hT=n.head&&n.head!=='none'?n.head:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
-    if(hk!=='none'&&!(yAlt&&yAlt.nowB!==undefined&&p0.beat<yAlt.nowB-1e-9))glyph(hk,xl+p0.lane*lw+2,yB(p0.beat),p0.w*lw-4,pcol(n.headColor||n.color,n.headCrit??n.crit,hT),0,n.headCrit??n.crit,simRing(n,'head'));
+    if(hk!=='none'&&!(yAlt&&yAlt.nowB!==undefined&&p0.beat<yAlt.nowB-1e-9))glyph(hk,xl+p0.lane*lw+2,yB(p0.beat),p0.w*lw-4,pcol(n.headColor||n.color,n.headCrit??n.crit,hT),0,n.headCrit??n.crit);
 }
 function drawTailOf(n,pts){
   const {xl,lw}=G,tk=tdef(n),p1=pts[pts.length-1];
     const tT=n.tail&&n.tail!=='hold'&&n.tail!=='none'?n.tail:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
-    if(tk!=='none'&&pts.length>1)glyph(tk,xl+p1.lane*lw+2,yB(p1.beat),p1.w*lw-4,pcol(n.tailColor||n.color,n.tailCrit??n.crit,tT),0,n.tailCrit??n.crit,simRing(n,'tail'));
+    if(tk!=='none'&&pts.length>1)glyph(tk,xl+p1.lane*lw+2,yB(p1.beat),p1.w*lw-4,pcol(n.tailColor||n.color,n.tailCrit??n.crit,tT),0,n.tailCrit??n.crit);
 }
 function drawMidOf(n,pts,i){ // 途中の点の四角(編集画面だけ)
   const {xl,lw}=G;if(yAlt||n.points[i].relay)return;
@@ -729,7 +726,7 @@ function drawBodyOf(n){ // スライド以外のノーツ本体
       g.lineTo(x1,yB(n.beat));g.stroke();g.globalAlpha=1;
       glyph(n.type,xl+n.from*lw+2,yB(n.beat-ma),w,col,.3,n.crit);
     }
-    glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit,simRing(n,'body'));
+    glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit);
 }
 function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤー名(いちばん手前)
   const {xl,lw}=G;
@@ -809,7 +806,13 @@ function draw(){
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=.3;g.drawImage(DIMC,0,0);g.restore();
   };
   // 帯(ロング系)は、薄い別レイヤーのものも含めて、ぜんぶ先に描く。ノーツ本体はそのあと(=帯は必ずノーツの下)
-  drawDim('band');drawScene(norE,'band');drawDim('top');drawScene(norE,'top');
+  drawDim('band');drawScene(norE,'band');
+  if(SM.on&&SIMG.length){ // 同時押しの線: 同じ拍のノーツの中心を左から順に結ぶ(ノーツの下に描く)
+    g.save();g.strokeStyle=SIM_LINE;g.lineWidth=Math.max(2,Math.min(4,lw*.06));g.lineCap='round';
+    for(const grp of SIMG){if(grp.beat<b0||grp.beat>b1)continue;const y=yB(grp.beat),e0=grp.ev[0],e1=grp.ev[grp.ev.length-1];
+      g.beginPath();g.moveTo(xl+(e0.lane+e0.w/2)*lw,y);g.lineTo(xl+(e1.lane+e1.w/2)*lw,y);g.stroke()}
+    g.restore()}
+  drawDim('top');drawScene(norE,'top');
   if(CNT.show){const [clo,chi]=cntBounds();g.lineWidth=1;g.strokeStyle=CS['--bg'];
     for(const n of C.notes)for(const j of judgePts(n)){if(j.k==='damage'&&!CNT.damage)continue;if(j.b<b0||j.b>b1)continue;
       let cx;if(isPts(n)){const q=bandAt(n,j.b);if(!q)continue;cx=xl+(q.lo+q.w/2)*lw}else cx=xl+(n.lane+(n.width||1)/2)*lw;
