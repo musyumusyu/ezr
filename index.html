@@ -89,7 +89,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
   <label id="lR"><input type="checkbox" id="evRamp"> 滑らか</label>
   <label id="lT">対象 <select id="evTgt"></select></label>
  </span>
- <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label>
+ <label>重ねる処理 <select id="nd"><option value="0">デフォルト</option><option value="-1">手前に置く</option><option value="1">奥に置く</option></select></label><span class="brk"></span><button id="bEdit">編集</button><button id="bPlay">▶ 再生</button><button id="bHome" title="最初の小節に戻る">⏮ 最初へ</button><label>小節 <input id="jmp" type="number" min="1" step="1" value="1" style="width:56px"></label><button id="bJmp" title="任意の小節にジャンプ">ジャンプ</button><label><input type="checkbox" id="hs" checked> SE</label><label><input type="checkbox" id="wvOn"> 波形</label><label title="8分(0.5拍)の格子の上にない通常のタップ(色の指定なし・Cタップでない・スライドの始点/終点でない)を、水色ではなく灰色で表示します"><input type="checkbox" id="rsOn" checked> リズムサポート</label><label title="同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点/終点)を、プレビューでは線でつなぎ、タイムラインでは外枠の色で示します(ダメージは対象外)"><input type="checkbox" id="smOn" checked> 同時押しライン</label>
  <button id="bUn">↶</button><button id="bRe">↷</button><button id="bZm">−</button><button id="bZp">＋</button><input type="range" id="zm" min="0" max="100" step="0.1" title="拡大率" style="width:140px;padding:0;vertical-align:middle"><span id="zmv" class="m" style="display:inline-block;min-width:44px"></span><button id="zRst" title="拡大率を初期値に戻す">初期値</button><button id="bKey" title="キーの割り当てを変える">⌨ キー設定</button>
  <div id="logRow"><span id="msg"></span><span id="st"></span></div>
 </div>
@@ -413,7 +413,18 @@ function drawPreview(){
         const o=f.bk(b2s(bA),b2s(bB)).map(s2b);for(const q of C.tempo)if(q.beat>bA&&q.beat<bB)o.push(q.beat);return o.filter(b=>b>bA+1e-9&&b<bB-1e-9)}}));
       PE.push({n,ya:yAlt});
     }
-    drawScene(PE);
+    const simLines=()=>{ // 同時押しの線: 組のノーツを左から順に結ぶ。縦の位置はレイヤーごとのソフランで決まるので、ずれると斜めになる
+      if(!SM.on||!SIMG.length)return;
+      g.save();g.globalAlpha=.55;g.strokeStyle=CS['--fg'];g.lineWidth=Math.max(2,Math.min(4,lw*.06));g.lineCap='round';g.lineJoin='round';
+      for(const grp of SIMG){
+        if(grp.beat<sb-1e-9)continue; // 判定の拍を過ぎた組は出さない(ノーツと同じ)
+        const P=grp.ev.map(e=>{const name=e.n.layer&&C.layers[e.n.layer]?e.n.layer:'',f=pvFn(name),sN=sNc[name]??(sNc[name]=pvS(f,tNow));return [xl+(e.lane+e.w/2)*lw,jy-(pvS(f,b2s(e.beat))-sN)*kpx]});
+        if(Math.max(...P.map(q=>q[1]))<-40||Math.min(...P.map(q=>q[1]))>jy+30)continue; // 全員が画面の上/下に外れているときは省く
+        g.beginPath();P.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();
+      }
+      g.restore();
+    };
+    drawScene(PE,undefined,simLines);
     g.restore();yAlt=oy;
     g.strokeStyle=CS['--ac'];g.lineWidth=2;g.beginPath();g.moveTo(xl,jy);g.lineTo(xl+lw*L,jy);g.stroke();
     g.fillStyle=CS['--mut'];g.font='11px sans-serif';g.textAlign='left';g.textBaseline='alphabetic';
@@ -441,7 +452,7 @@ $('pvMult').onclick=()=>{PV.mult=!PV.mult;pvSave();pvLayout();draw();msg('プレ
   hd.addEventListener('dblclick',e=>{if(e.target.closest('button'))return;PV.px=null;PV.py=null;pvSave();pvLayout();draw()});
 }
 pvLayout();window.addEventListener('resize',()=>{pvLayout()});
-const _drawMain=draw;draw=function(){_drawMain();try{drawPreview()}catch(e){console.error(e)}try{zmSync()}catch(e){}};
+const _drawMain=draw;draw=function(){try{simBuild()}catch(e){console.error(e)}_drawMain();try{drawPreview()}catch(e){console.error(e)}try{zmSync()}catch(e){}};
 // ===== レイヤー選択の保存・復元 =====
 const layerSave=()=>{try{localStorage.setItem('chart-editor-layer',JSON.stringify({nl:nlayer,ed:edLayer}))}catch(e){}};
 try{const o=JSON.parse(localStorage.getItem('chart-editor-layer'));if(o){if(o.nl)nlayer=o.nl;if(o.ed)edLayer=o.ed}}catch(e){}
@@ -539,6 +550,34 @@ function barsIn(b0,b1){
   return out;
 }
 const GC={tap:'#10c8ff',flick:'#ff66cc',trace:'#b4ff9a',damage:'#a040ff',slide:'#99ff44',guide:'#7cf0b0'}; // ゲーム側の既定色と揃える
+// リズムサポート: 8分(0.5拍)の格子にない「通常のタップ」(色の指定なし・クリティカルでない・単体のタップ=スライドの始点/終点ではない)を灰色で表示する
+const RS={on:true,col:'#9a9a9a'};try{if(localStorage.getItem('chart-editor-rs')==='0')RS.on=false}catch(e){}
+const rsGray=n=>RS.on&&n.type==='tap'&&!n.color&&!n.crit&&Math.abs(n.beat*2-Math.round(n.beat*2))>1e-6;
+// ===== 同時押し =====
+// 同じ拍に押すノーツ(タップ・フリック・トレース、スライドの始点/終点。ダメージ・ホールド終点・中継点は含めない)の組を作る。
+// プレビュー: 組をレーンの左から順に線でつなぐ(ソフランやレイヤーで縦の位置がずれると、線は斜めになる)
+// タイムライン: 線ではなく、ノーツの外枠を組ごとに色分け(色は拍だけで決まるので、編集しても他の組の色は変わらない)
+const SM={on:true};try{if(localStorage.getItem('chart-editor-sim')==='0')SM.on=false}catch(e){}
+const SIM_COL=['#ff3b30','#ff9500','#d9b800','#34c759','#00b3a6','#0a84ff','#bf5af2','#ff2d92'];
+let SIMG=[],SIMR=new Map(); // SIMG=同時押しの組 / SIMR=ノーツ→{body,head,tail}の外枠の色
+const simCol=b=>SIM_COL[Math.floor(((b*0.6180339887)%1+1)%1*SIM_COL.length)];
+function simBuild(){
+  SIMG=[];SIMR=new Map();if(!SM.on)return;
+  const M=new Map(),press=t=>t==='tap'||t==='flick'||t==='trace';
+  const add=(n,part,beat,lane,w)=>{const k=Math.round(beat*1e6);let a=M.get(k);if(!a){a=[];M.set(k,a)}a.push({n,part,beat,lane,w})};
+  for(const n of C.notes){
+    if(isPts(n)){const P=bandPts(n);if(!P.length)continue;
+      if(press(hdef(n)))add(n,'head',P[0].beat,P[0].lane,P[0].w);
+      if(P.length>1&&press(tdef(n)))add(n,'tail',P[P.length-1].beat,P[P.length-1].lane,P[P.length-1].w);
+    }else if(press(n.type))add(n,'body',n.beat,n.lane,n.width||1);
+  }
+  for(const a of M.values()){if(a.length<2)continue;
+    a.sort((x,y)=>(x.lane+x.w/2)-(y.lane+y.w/2));const col=simCol(a[0].beat);
+    SIMG.push({beat:a[0].beat,ev:a});
+    for(const e of a){let r=SIMR.get(e.n);if(!r){r={};SIMR.set(e.n,r)}r[e.part]=col}
+  }
+}
+const simRing=(n,part)=>SM.on&&!yAlt?(SIMR.get(n)||{})[part]:undefined; // 外枠はタイムラインだけ(プレビューは線)
 const NV={crit:'#ffd21a',dmo:'#ff1010',relay:'#00e68a',relayCrit:'#d9a000',band:'#99ffbb',inner:.5,chs:1.05,cho:4}; // ゲーム側の見た目パラメータ(ノーツ分のみ)
 const pcol=(c,k,t)=>c||(t==='damage'?GC.damage:k?NV.crit:GC[t]||GC.tap);
 function rr(x,y,w,h,r){w=Math.max(0,w);h=Math.max(0,h);r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
@@ -555,7 +594,7 @@ function chevron(cx,ty,s,col){ // フリックの山形(白縁)
   g.beginPath();P.forEach((p,k)=>k?g.lineTo(cx+p[0]*s,ty+p[1]*s):g.moveTo(cx+p[0]*s,ty+p[1]*s));g.closePath();
   g.fillStyle=col;g.fill();g.lineWidth=Math.max(1,NV.cho*s);g.lineJoin='miter';g.strokeStyle='#fff';g.stroke();
 }
-function glyph(type,x,y,w,col,al,crit){ // x,w は「レーン端+2px / 幅-4px」で渡される。ゲームと同じ余白(レーン幅の16.5%)に内側へ詰める
+function glyph(type,x,y,w,col,al,crit,ring){ // x,w は「レーン端+2px / 幅-4px」で渡される。ゲームと同じ余白(レーン幅の16.5%)に内側へ詰める
   if(type==='hold')type='tap';
   const lw=G.lw,ph=Math.max(15,Math.min(lw*.17,70)),ex=Math.max(0,lw*.06-2);
   x+=ex;w-=2*ex;if(w<3){x-=(3-w)/2;w=3} // 幅が極小でも最低3px見えるように
@@ -572,6 +611,7 @@ function glyph(type,x,y,w,col,al,crit){ // x,w は「レーン端+2px / 幅-4px�
     pill(x,y,w,col,ph);
     if(type==='flick')chevron(x+w/2,y-ph/2,lw/245*NV.chs*(lw-2*(ex+2))/(lw*.67),col);
   }
+  if(ring){const h2=type==='trace'?ph*.56:ph;g.lineWidth=3;g.strokeStyle=ring;rr(x-2,y-h2/2-2,w+4,h2+4,h2/2+2);g.stroke()} // 同時押しの外枠
   g.globalAlpha=1;
 }
 function bbox(n){
@@ -660,12 +700,12 @@ function drawBand(n){ // 帯だけ
 function drawHeadOf(n,pts){
   const {xl,lw}=G,hk=hdef(n),p0=pts[0];
     const hT=n.head&&n.head!=='none'?n.head:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
-    if(hk!=='none'&&!(yAlt&&yAlt.nowB!==undefined&&p0.beat<yAlt.nowB-1e-9))glyph(hk,xl+p0.lane*lw+2,yB(p0.beat),p0.w*lw-4,pcol(n.headColor||n.color,n.headCrit??n.crit,hT),0,n.headCrit??n.crit);
+    if(hk!=='none'&&!(yAlt&&yAlt.nowB!==undefined&&p0.beat<yAlt.nowB-1e-9))glyph(hk,xl+p0.lane*lw+2,yB(p0.beat),p0.w*lw-4,pcol(n.headColor||n.color,n.headCrit??n.crit,hT),0,n.headCrit??n.crit,simRing(n,'head'));
 }
 function drawTailOf(n,pts){
   const {xl,lw}=G,tk=tdef(n),p1=pts[pts.length-1];
     const tT=n.tail&&n.tail!=='hold'&&n.tail!=='none'?n.tail:n.type; // 種類を明示した始点/終点は普通のノーツと同じ色
-    if(tk!=='none'&&pts.length>1)glyph(tk,xl+p1.lane*lw+2,yB(p1.beat),p1.w*lw-4,pcol(n.tailColor||n.color,n.tailCrit??n.crit,tT),0,n.tailCrit??n.crit);
+    if(tk!=='none'&&pts.length>1)glyph(tk,xl+p1.lane*lw+2,yB(p1.beat),p1.w*lw-4,pcol(n.tailColor||n.color,n.tailCrit??n.crit,tT),0,n.tailCrit??n.crit,simRing(n,'tail'));
 }
 function drawMidOf(n,pts,i){ // 途中の点の四角(編集画面だけ)
   const {xl,lw}=G;if(yAlt||n.points[i].relay)return;
@@ -676,7 +716,7 @@ function drawRelayOf(n,rb){
   const {xl,lw}=G;if(yAlt&&yAlt.nowB!==undefined&&rb<yAlt.nowB-1e-9)return;const q=bandAt(n,rb);diamond(xl+(q.lo+q.w/2)*lw,yB(rb),8,NV.relay);
 }
 function drawBodyOf(n){ // スライド以外のノーツ本体
-  const {xl,lw}=G,col=pcol(n.color,n.crit,n.type);
+  const {xl,lw}=G,col=rsGray(n)?RS.col:pcol(n.color,n.crit,n.type);
     const w=(n.width||1)*lw-4;
     if(n.from!==undefined){
       const ma=n.moveAt??2,ml=n.moveLen??1,x0=xl+(n.from+(n.width||1)/2)*lw,x1=xl+(n.lane+(n.width||1)/2)*lw;
@@ -689,7 +729,7 @@ function drawBodyOf(n){ // スライド以外のノーツ本体
       g.lineTo(x1,yB(n.beat));g.stroke();g.globalAlpha=1;
       glyph(n.type,xl+n.from*lw+2,yB(n.beat-ma),w,col,.3,n.crit);
     }
-    glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit);
+    glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit,simRing(n,'body'));
 }
 function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤー名(いちばん手前)
   const {xl,lw}=G;
@@ -698,11 +738,12 @@ function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤ�
   if(ms.includes(n)||n===sel){g.strokeStyle=CS['--fg'];g.lineWidth=2;g.setLineDash([4,3]);g.strokeRect(b.x-2,b.y,b.w+4,b.h);g.setLineDash([]);if((n===sel&&ms.length<=1)||ms.length>1)grips(n)}
   if(n.layer!==undefined&&!yAlt){g.fillStyle=CS['--mut'];g.font='10px sans-serif';g.textAlign='left';g.fillText(n.layer,b.x+b.w+4,b.y+11)} // yAltがあるのはプレビュー。ノーツの横のレイヤー名は、編集画面だけに出す
 }
-function drawScene(E,part){ // E=[{n,ya}]。ya はプレビューのソフラン用の縦位置関数(編集画面は無し)。part: 'band'=帯だけ / 'top'=ノーツ本体と選択枠だけ / 省略=両方
+function drawScene(E,part,mid){ // E=[{n,ya}]。ya はプレビューのソフラン用の縦位置関数(編集画面は無し)。part: 'band'=帯だけ / 'top'=ノーツ本体と選択枠だけ / 省略=両方
   const ix=new Map();C.notes.forEach((n,i)=>ix.set(n,i));const oy=yAlt,Y=e=>{yAlt=e.ya!==undefined?e.ya:oy};
   try{
     if(part!=='top')E.filter(e=>isPts(e.n)).map(e=>[e,zKey(nStart(e.n)),ix.get(e.n)??0]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).forEach(([e])=>{Y(e);drawBand(e.n)});
     if(part==='band')return;
+    if(mid)mid();
     const it=[];
     for(const e of E){const n=e.n,i=ix.get(n)??0;
       if(isPts(n)){const pts=bandPts(n);if(!pts.length)continue;
@@ -1933,5 +1974,7 @@ for(const [id,k] of [['vM','m'],['vB','b'],['vS','s']]){
   el.onchange=()=>{el.blur();if(k==='s')playSE('tap',false)}; // SEの音量を変えたら、離したときに試し鳴らし
   el.ondblclick=()=>{el.value=100;el.oninput()};
 }$('wvOn').onchange=e=>{e.target.blur();draw()};
+$('smOn').checked=SM.on;$('smOn').onchange=e=>{SM.on=e.target.checked;try{localStorage.setItem('chart-editor-sim',SM.on?'1':'0')}catch(x){}e.target.blur();draw()};
+$('rsOn').checked=RS.on;$('rsOn').onchange=e=>{RS.on=e.target.checked;try{localStorage.setItem('chart-editor-rs',RS.on?'1':'0')}catch(x){}e.target.blur();draw()};
 cntUI();buildTM();setTool('select');panels();$('evTgt').value=nlayer;seUI();restoreAudio();requestAnimationFrame(()=>{fit();draw()});
 </script></body></html>
