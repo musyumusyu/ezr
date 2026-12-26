@@ -69,7 +69,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 <details open><summary>譜面データの保存</summary><div id="pb" class="m" style="color:var(--dm)"></div>
  <div class="r"><button id="exCopy">コピー</button><button id="exSave">ファイル</button><button id="exPaste" title="コピーした譜面のJSONを貼り付けて読み込む">貼り付けて読み込む</button></div>
  <textarea id="ex" readonly rows="10" style="width:100%;box-sizing:border-box"></textarea></details>
-<div class="m">左クリック=配置 / 選択中のノーツをもう一度クリック=編集パネル / 右クリック=編集パネル / Space=再生 / C=CRIT / [ ]=幅 / ←→↑↓=選択ノーツ移動 / Enter=スライド確定 / N=重なった時に手前/奥へ切替 / Ctrl+F=左右反転・Ctrl+Shift+F=上下反転</div>
+<div class="m">左クリック=配置 / 選択中のノーツをもう一度クリック=編集パネル / 右クリック=編集パネル / Space=再生 / C=CRIT / [ ]=幅 / ←→↑↓=選択ノーツ移動 / Enter=スライド確定 / スライダー=判定位置から移動元へドラッグ(クリックは直前の設定、●と◆で調整) / N=重なった時に手前/奥へ切替 / Ctrl+F=左右反転・Ctrl+Shift+F=上下反転</div>
 </aside>
 <main id="main">
 <div id="bar">
@@ -167,11 +167,51 @@ function delSel(){if(isMixed()){delMixed();closeCtx();return}if(ps.length){delPo
   const skipped=evs.length-EV.length;
   mod(()=>{L.forEach(n=>{const i=C.notes.indexOf(n);if(i>=0)C.notes.splice(i,1);if(draft===n)draft=null});EV.forEach(e=>{const i=e.arr.indexOf(e.obj);if(i>=0)e.arr.splice(i,1)});sel=null;ms=[];evs=[];selEv=null});
   closeCtx();if(skipped)msg('先頭(0拍)のBPM/拍子は削除できません')}
+// ===== スライダー(落下中に横へ動くノーツ): from=移動元レーン / moveAt=判定の何拍前に動き始めるか / moveLen=何拍かけるか =====
+let SL={d:-1,moveAt:2,moveLen:1}; // 直前の設定(クリックだけで置くときに使う)
+const slLane=(n,b)=>n.from+(n.lane-n.from)*Math.max(0,Math.min(1,(b-(n.beat-(n.moveAt??2)))/Math.max(1e-9,n.moveLen??1)));
+const slTxt=n=>n.from===undefined||n.from===n.lane?'移動なし':(n.from<n.lane?'左から':'右から')+R6(Math.abs(n.lane-n.from))+'レーン / '+R6(n.moveAt??2)+'拍前から'+R6(n.moveLen??1)+'拍で';
+function slHandles(n){const {xl,lw}=G,w=n.width||1,ma=n.moveAt??2,ml=n.moveLen??1;return {s:[xl+(n.from+w/2)*lw,yB(n.beat-ma)],e:[xl+(n.lane+w/2)*lw,yB(n.beat-ma+ml)]}}
+function slHit(x,y){const near=p=>Math.hypot(x-p[0],y-p[1])<=11;
+  for(const n of [...(sel?[sel]:[]),...C.notes.slice().reverse()]){if(isPts(n)||n.from===undefined)continue;const h=slHandles(n);if(near(h.s))return {n,k:'s'};if(near(h.e))return {n,k:'e'}}return null}
+function slStamp(n){const max=C.lanes-(n.width||1);let f=n.lane+SL.d;if(f<0||f>max)f=n.lane-SL.d;n.from=R6(Math.max(0,Math.min(max,f)));n.moveAt=SL.moveAt;n.moveLen=SL.moveLen}
+function slDown(x,y,c){
+  const start=(n,k,extra)=>{sel=n;ms=[n];ps=[];selEv=null;evs=[];drag=Object.assign({t:'sl',n,k,sx:x,sy:y,moved:false},extra)};
+  const hd=slHit(x,y);
+  if(hd){start(hd.n,hd.k,{snap:JSON.stringify(C)});return true}
+  const h=hit(x,y,true);
+  if(h){if(isPts(h)||!NOTE_T.includes(h.type))return false;start(h,'new',{snap:JSON.stringify(C),had:h.from!==undefined,was:ms.includes(h)});return true}
+  if(!c.inside)return false;
+  const lane=Math.min(c.lane,C.lanes-wd);
+  if(clash([{beat:c.beat,lane,w:wd}],[])){clashClick(x,y);return true}
+  const d={snap:JSON.stringify(C),had:false},n={type:'tap',beat:c.beat,lane};if(wd!==1)n.width=wd;if(crit)n.crit=true;if(nlayer)n.layer=nlayer;
+  pushOnce(d);C.notes.push(n);start(n,'new',d);return true;
+}
+function slMove(d,x,y){
+  if(!d.moved&&Math.hypot(x-d.sx,y-d.sy)<=5)return;d.moved=true;
+  const n=d.n,w=n.width||1,st=4/snapN,at=Math.round(bY(y)/st)*st;
+  const f=R6(Math.max(0,Math.min(C.lanes-w,roundL((x-G.xl)/G.lw-w/2))));
+  let from=n.from,ma=n.moveAt??2,ml=n.moveLen??1;
+  if(d.k==='new'){from=f;const a=n.beat-at;ma=a>1e-9?a:SL.moveAt;ml=Math.min(SL.moveLen,ma)}
+  else if(d.k==='s'){const end=ma-ml;from=f;ma=Math.max(st,n.beat-at);ml=Math.max(Math.min(st,ma),ma-end)}
+  else ml=Math.max(Math.min(st,ma),Math.min(ma,at-(n.beat-ma)));
+  pushOnce(d);n.from=from;n.moveAt=R6(ma);n.moveLen=R6(ml);msg('スライダー: '+slTxt(n));
+}
+function slUp(d,e){
+  const n=d.n;
+  if(!d.moved&&d.k==='new'){
+    if(!d.had){pushOnce(d);slStamp(n)}else{if(d.was){const [px,py]=pos(e);openCtx(px,py)}else{panels();draw()}return}
+  }
+  if(!d.pushed){draw();return}
+  if(n.from===n.lane){delete n.from;delete n.moveAt;delete n.moveLen}else SL={d:R6(n.from-n.lane),moveAt:n.moveAt,moveLen:n.moveLen};
+  msg('スライダー: '+slTxt(n));afterEdit();
+}
 function shift(n,db,dl,dry){
   const pts=isPts(n)?n.points:[n];
   const mb=Math.min(...pts.map(p=>p.beat)),ml=Math.min(...pts.map(p=>p.lane)),mx=Math.max(...pts.map(p=>p.lane+(p.width||1)));
   if(mb+db<-1e-9||ml+dl<-1e-9||mx+dl>C.lanes+1e-9)return false;
-  if(!dry){pts.forEach(p=>{p.beat=R6(p.beat+db);p.lane=R6(p.lane+dl)});if(n.relays)n.relays=n.relays.map(v=>R6(v+db))}return true;
+  if(n.from!==undefined&&(n.from+dl<-1e-9||n.from+(n.width||1)+dl>C.lanes+1e-9))return false;
+  if(!dry){pts.forEach(p=>{p.beat=R6(p.beat+db);p.lane=R6(p.lane+dl)});if(n.relays)n.relays=n.relays.map(v=>R6(v+db));if(n.from!==undefined)n.from=R6(n.from+dl)}return true;
 }
 
 // ===== 曲 =====
@@ -418,7 +458,7 @@ function drawPreview(){
       g.save();g.strokeStyle=SIM_LINE;g.lineWidth=Math.max(2,Math.min(4,lw*.06));g.lineCap='round';g.lineJoin='round';
       for(const grp of SIMG){
         if(grp.beat<sb-1e-9)continue; // 判定の拍を過ぎた組は出さない(ノーツと同じ)
-        const P=grp.ev.map(e=>{const name=e.n.layer&&C.layers[e.n.layer]?e.n.layer:'',f=pvFn(name),sN=sNc[name]??(sNc[name]=pvS(f,tNow));return [xl+(e.lane+e.w/2)*lw,jy-(pvS(f,b2s(e.beat))-sN)*kpx]});
+        const P=grp.ev.map(e=>{const name=e.n.layer&&C.layers[e.n.layer]?e.n.layer:'',f=pvFn(name),sN=sNc[name]??(sNc[name]=pvS(f,tNow));return [xl+((e.n.from!==undefined&&!isPts(e.n)?slLane(e.n,sb):e.lane)+e.w/2)*lw,jy-(pvS(f,b2s(e.beat))-sN)*kpx]});
         if(Math.max(...P.map(q=>q[1]))<-40||Math.min(...P.map(q=>q[1]))>jy+30)continue; // 全員が画面の上/下に外れているときは省く
         g.beginPath();P.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();
       }
@@ -715,22 +755,23 @@ function drawRelayOf(n,rb){
 function drawBodyOf(n){ // スライド以外のノーツ本体
   const {xl,lw}=G,col=rsGray(n)?RS.col:pcol(n.color,n.crit,n.type);
     const w=(n.width||1)*lw-4;
-    if(n.from!==undefined){
+    if(n.from!==undefined&&!yAlt){ // 編集画面: 軌跡と移動元
       const ma=n.moveAt??2,ml=n.moveLen??1,x0=xl+(n.from+(n.width||1)/2)*lw,x1=xl+(n.lane+(n.width||1)/2)*lw;
       g.strokeStyle=col;g.globalAlpha=.5;g.lineWidth=2;g.beginPath();g.moveTo(x0,yB(n.beat-ma));
-      if(yAlt&&yAlt.bk){ // プレビュー: 移動中の縦の伸び縮みに沿って、斜めの軌跡を刻む
-        const bs=yAlt.bk(n.beat-ma,n.beat-ma+ml),bt=yAlt.bk(n.beat-ma+ml,n.beat);
-        for(const e of bs)g.lineTo(x0+(x1-x0)*(e-(n.beat-ma))/ml,yB(e));
-        g.lineTo(x1,yB(n.beat-ma+ml));for(const e of bt)g.lineTo(x1,yB(e));
-      }else g.lineTo(x1,yB(n.beat-ma+ml));
+      g.lineTo(x1,yB(n.beat-ma+ml));
       g.lineTo(x1,yB(n.beat));g.stroke();g.globalAlpha=1;
       glyph(n.type,xl+n.from*lw+2,yB(n.beat-ma),w,col,.3,n.crit);
     }
-    glyph(n.type,xl+n.lane*lw+2,yB(n.beat),w,col,0,n.crit);
+    const ln=yAlt&&yAlt.nowB!==undefined&&n.from!==undefined?slLane(n,yAlt.nowB):n.lane;
+    glyph(n.type,xl+ln*lw+2,yB(n.beat),w,col,0,n.crit);
 }
 function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤー名(いちばん手前)
   const {xl,lw}=G;
     for(const z of ps)if(z.n===n){const p=z.p,x0=xl+p.lane*lw;g.strokeStyle=CS['--ac'];g.lineWidth=2;g.strokeRect(x0,yB(p.beat)-9,(p.width||1)*lw,18)}
+  if(!yAlt&&!isPts(n)&&n.from!==undefined&&(tool==='slider'||ms.includes(n)||n===sel)){const h=slHandles(n);
+    g.fillStyle=CS['--ac'];g.strokeStyle=CS['--fg'];g.lineWidth=1.5;g.beginPath();g.arc(h.s[0],h.s[1],6,0,7);g.fill();g.stroke();
+    g.beginPath();g.moveTo(h.e[0],h.e[1]-7);g.lineTo(h.e[0]+7,h.e[1]);g.lineTo(h.e[0],h.e[1]+7);g.lineTo(h.e[0]-7,h.e[1]);g.closePath();g.fill();g.stroke();
+    if(drag&&drag.t==='sl'&&drag.n===n){g.fillStyle=CS['--fg'];g.font='bold 12px sans-serif';g.textAlign='center';g.textBaseline='alphabetic';g.fillText(slTxt(n),h.s[0],h.s[1]+22)}}
   const b=bbox(n);
   if(ms.includes(n)||n===sel){g.strokeStyle=CS['--fg'];g.lineWidth=2;g.setLineDash([4,3]);g.strokeRect(b.x-2,b.y,b.w+4,b.h);g.setLineDash([]);if((n===sel&&ms.length<=1)||ms.length>1)grips(n)}
   if(n.layer!==undefined&&!yAlt){g.fillStyle=CS['--mut'];g.font='10px sans-serif';g.textAlign='left';g.fillText(n.layer,b.x+b.w+4,b.y+11)} // yAltがあるのはプレビュー。ノーツの横のレイヤー名は、編集画面だけに出す
@@ -823,9 +864,9 @@ function draw(){
   if(hov&&!playing&&!drag&&!mq&&(tool==='select'||tool==='point')){const eh=hov.ck?null:edgeAny(hov.x,hov.y),hn=eh?eh.n:hit(hov.x,hov.y,true);if(hn&&hn.type!=='long'&&!(ms.includes(hn)||hn===sel))grips(hn,eh?.95:.5)} // ポインタが近いノーツ(選んでいなくても)の端の目印。端に近づくと濃くなる
   if(hov&&hov.inside&&!playing&&!drag&&!mq){ // 置く前のゴースト(重なる場合は置かれる位置を表示)
     const gt=CRIT_T[tool]||tool,wl=Math.min(hov.lane,C.lanes-wd);
-    if(['tap','flick','trace','damage','slide','guide'].includes(gt)&&!draft){
-      const gl=gt==='slide'||gt==='guide'?'tap':gt,blocked=gt!=='guide'&&clash([{beat:hov.beat,lane:wl,w:wd}],[]);
-      {const gx=xl+wl*lw+2,gy=yB(hov.beat);glyph(gl,gx,gy,wd*lw-4,pcol('',crit||!!CRIT_T[tool],gt),blocked?.15:.6,crit||!!CRIT_T[tool]);g.strokeStyle=blocked?CS['--dm']:CS['--fg'];g.lineWidth=blocked?2:1;g.setLineDash([3,3]);g.strokeRect(gx,gy-6,wd*lw-4,12);g.setLineDash([])}
+    if(['tap','flick','trace','damage','slide','guide','slider'].includes(gt)&&!draft&&!(gt==='slider'&&(slHit(hov.x,hov.y)||hit(hov.x,hov.y,true)))){
+      const gl=gt==='slide'||gt==='guide'||gt==='slider'?'tap':gt,blocked=gt!=='guide'&&clash([{beat:hov.beat,lane:wl,w:wd}],[]);
+      {const gx=xl+wl*lw+2,gy=yB(hov.beat);glyph(gl,gx,gy,wd*lw-4,pcol('',crit||!!CRIT_T[tool],gl),blocked?.15:.6,crit||!!CRIT_T[tool]);g.strokeStyle=blocked?CS['--dm']:CS['--fg'];g.lineWidth=blocked?2:1;g.setLineDash([3,3]);g.strokeRect(gx,gy-6,wd*lw-4,12);g.setLineDash([])}
     }else if(gt==='point'){
       const n=bandHitTop(hov.x,hov.y);if(n){const q=bandAt(n,hov.beat),P=n.points;if(q&&hov.beat>P[0].beat+1e-9&&hov.beat<P[P.length-1].beat-1e-9){g.globalAlpha=.85;g.strokeStyle=CS['--ac'];g.lineWidth=2;g.beginPath();g.arc(xl+(q.lo+q.w/2)*lw,yB(hov.beat),6,0,7);g.stroke();g.globalAlpha=1}}
     }else if(gt==='relay'){
@@ -1281,6 +1322,7 @@ cv.addEventListener('pointerdown',e=>{
     const q=ab?{beat:nt.beat,lane:nt.lane}:{beat:c.beat,lane};const w_=ab?(nt.width||1):wd;if(w_!==1)q.width=w_;if($('ptKind').value==='relay')q.relay=true;
     if(ab)C.notes.splice(C.notes.indexOf(nt),1);
     draft.points.push(q);afterEdit()}return}
+  if(tool==='slider'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&slDown(x,y,c)){panels();draw();return}
   {const eh=edgeTarget(x,y,e.shiftKey||e.ctrlKey||e.metaKey); // Ctrl/Cmd+クリックは端を無視(=ノーツ本体の移動) // 端を掴んだ=幅を変える。点の選択・移動・混在選択の移動より先に判定する(カーソルが←→のときは、必ず幅変更になる)
    if(eh){
      if((ps.length>1&&ps.some(z=>z.p===eh.t.p))||(isMixed()&&(wholeNotes().includes(eh.n)||ps.some(z=>z.p===eh.t.p)))){selEv=null;evs=[];startEdgeP(eh);panels();draw();return} // 選んでいる点・ノーツ(混在も)の端=全部まとめて
@@ -1356,11 +1398,11 @@ cv.addEventListener('pointerdown',e=>{
   }
 });
 cv.addEventListener('pointermove',e=>{
-  const [x,y]=pos(e);geo();hov=Object.assign(cell(x,y),{x,y,ck:e.ctrlKey||e.metaKey});cv.style.cursor=(!drag&&!mq&&!playing&&edgeTarget(x,y,e.shiftKey||e.ctrlKey||e.metaKey))?'ew-resize':'';
+  const [x,y]=pos(e);geo();hov=Object.assign(cell(x,y),{x,y,ck:e.ctrlKey||e.metaKey});cv.style.cursor=(tool!=='slider'&&!drag&&!mq&&!playing&&edgeTarget(x,y,e.shiftKey||e.ctrlKey||e.metaKey))?'ew-resize':'';
   if(mq){mq.x=x;mq.y=y}
   if(drag&&!playing){
     const d=drag;if(d.t==='move'&&Math.hypot(x-d.sx,y-d.sy)>4)d.moved=true;
-    if(d.t==='edge'){
+    if(d.t==='sl'){slMove(d,x,y)}else if(d.t==='edge'){
       const li=roundL((x-G.xl)/G.lw),tg=d.tg,w0=tg.width||1;let l=tg.lane,w=w0;
       if(d.side==='L'){const r=R6(tg.lane+w0);l=Math.max(0,Math.min(R6(r-minW()),li));w=R6(r-l)}
       else{const r=Math.max(R6(tg.lane+minW()),Math.min(C.lanes,li));w=R6(r-tg.lane)}
@@ -1414,7 +1456,7 @@ addEventListener('pointerup',e=>{
     if(r.addAt&&!(x1-x0>4||y1-y0>4)){addPoint(r.addAt.n,r.addAt.c);return}
     panels();draw();return;
   }
-  if(drag){const d=drag;drag=null;if(d.pushed&&(d.t==='edge'||d.t==='edgeM'||d.t==='edgeP'))followWd(d.t==='edge'?(d.tg.width||1):R6(Math.max(minW(),d.w0+(d.side==='R'?d.dw:-d.dl))));if(d.pushed){if(d.t==='pt')absorbRelay(d.n,d.tg.p);else if(d.t==='ptm')d.list.forEach(i=>absorbRelay(i.n,i.p));else if(d.t==='mix')d.pts.forEach(z=>absorbRelay(z.n,z.p))}if(d.t==='move'&&d.edit&&!d.moved&&!d.pushed){openEvEdit(d.edit);return}if(d.t==='move'&&d.sete&&!d.moved&&!d.pushed){setEnd(d.sete.n,d.sete.x,d.sete.y);return}if(d.t==='move'&&d.tos&&!d.moved&&!d.pushed){toSlideStart(d.tos.h);return}if(d.t==='move'&&d.tend&&!d.moved&&!d.pushed){toggleEnd(d.tend.n,d.tend.part);return}if(d.t==='move'&&d.tcrit&&!d.moved&&!d.pushed){const L=d.list,on=!d.tcrit.crit;mod(()=>L.forEach(n=>{if(on)n.crit=true;else delete n.crit}));return}if(d.t==='move'&&d.conv&&!d.moved&&!d.pushed){convertNotes(d.list.filter(n=>!isPts(n)&&NOTE_T.includes(n.type)),d.conv.type,d.conv.h);return}if(d.t==='move'&&d.was&&!d.moved&&!d.pushed){const [px,py]=pos(e);openCtx(px,py);return}if(d.t==='ev'&&!d.pushed){openEvEdit(d.m);return}if(d.pushed)afterEdit()}
+  if(drag){const d=drag;drag=null;if(d.t==='sl'){slUp(d,e);return}if(d.pushed&&(d.t==='edge'||d.t==='edgeM'||d.t==='edgeP'))followWd(d.t==='edge'?(d.tg.width||1):R6(Math.max(minW(),d.w0+(d.side==='R'?d.dw:-d.dl))));if(d.pushed){if(d.t==='pt')absorbRelay(d.n,d.tg.p);else if(d.t==='ptm')d.list.forEach(i=>absorbRelay(i.n,i.p));else if(d.t==='mix')d.pts.forEach(z=>absorbRelay(z.n,z.p))}if(d.t==='move'&&d.edit&&!d.moved&&!d.pushed){openEvEdit(d.edit);return}if(d.t==='move'&&d.sete&&!d.moved&&!d.pushed){setEnd(d.sete.n,d.sete.x,d.sete.y);return}if(d.t==='move'&&d.tos&&!d.moved&&!d.pushed){toSlideStart(d.tos.h);return}if(d.t==='move'&&d.tend&&!d.moved&&!d.pushed){toggleEnd(d.tend.n,d.tend.part);return}if(d.t==='move'&&d.tcrit&&!d.moved&&!d.pushed){const L=d.list,on=!d.tcrit.crit;mod(()=>L.forEach(n=>{if(on)n.crit=true;else delete n.crit}));return}if(d.t==='move'&&d.conv&&!d.moved&&!d.pushed){convertNotes(d.list.filter(n=>!isPts(n)&&NOTE_T.includes(n.type)),d.conv.type,d.conv.h);return}if(d.t==='move'&&d.was&&!d.moved&&!d.pushed){const [px,py]=pos(e);openCtx(px,py);return}if(d.t==='ev'&&!d.pushed){openEvEdit(d.m);return}if(d.pushed)afterEdit()}
 });
 cv.addEventListener('dblclick',e=>{
   if(draft){finishDraft();return}
@@ -1471,7 +1513,7 @@ function setTool(k){
   if(k==='scroll'){$('evTgt').value=nlayer;if(nlayer)edLayer=nlayer;panels()} // レイヤーを選んでいればソフランのマーカーもそのレイヤーに置く
   draw();
 }
-const TOOLS=[['select','選択'],['tap','タップ'],['ctap','Cタップ'],['flick','フリック'],['cflick','Cフリック'],['trace','トレース'],['ctrace','Cトレース'],['damage','ダメージ'],['slide','スライド'],['guide','ガイド'],['point','点'],['relay','中継点'],['curve','造形変化'],['bpm','BPM'],['meter','拍子'],['scroll','ソフラン']];
+const TOOLS=[['select','選択'],['tap','タップ'],['ctap','Cタップ'],['flick','フリック'],['cflick','Cフリック'],['trace','トレース'],['ctrace','Cトレース'],['damage','ダメージ'],['slider','スライダー'],['slide','スライド'],['guide','ガイド'],['point','点'],['relay','中継点'],['curve','造形変化'],['bpm','BPM'],['meter','拍子'],['scroll','ソフラン']];
 function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比率のアイコンを作る(56x40・拡大縮小なし)
   const c=document.createElement('canvas');c.width=112;c.height=80;c.style.width='56px';c.style.height='40px';
   const x=c.getContext('2d');x.scale(2,2);
@@ -1491,6 +1533,7 @@ function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比�
       if(k==='slide'){const sp=(cx,y)=>pill(cx-20.25,y,40.5,col,12);sp(22,32);sp(34,8)} // 始点/終点: 縦を15→12に圧縮、横を約8%伸ばす(帯は据え置き)
       else{g.strokeStyle=col;g.lineWidth=1.5;g.setLineDash([3,2]);g.stroke();g.setLineDash([])}
     }
+    else if(k==='slider'){g.strokeStyle=GC.tap;g.lineWidth=2;g.beginPath();g.moveTo(12,34);g.lineTo(40,16);g.lineTo(40,8);g.stroke();glyph('tap',1,34,24,GC.tap,.3,false);glyph('tap',28,9,26,GC.tap,0,false)}
     else if(k==='curve'){g.strokeStyle=GC.slide;g.lineWidth=5;g.globalAlpha=.6;g.lineCap='round';g.beginPath();g.moveTo(8,34);g.bezierCurveTo(8,10,48,30,48,6);g.stroke();g.globalAlpha=1;g.lineCap='butt';for(const [px,py] of [[8,34],[48,6]]){g.fillStyle='#fff';g.strokeStyle='#ff5fa8';g.lineWidth=2;g.fillRect(px-5,py-5,10,10);g.strokeRect(px-5,py-5,10,10)}}
     else if(k==='relay')diamond(28,20,12,NV.relay);
     else if(k==='point'){g.strokeStyle=GC.slide;g.lineWidth=6;g.globalAlpha=.55;g.beginPath();g.moveTo(8,32);g.lineTo(48,8);g.stroke();g.globalAlpha=1;g.fillStyle='#fff';g.strokeStyle='#ff5fa8';g.lineWidth=2;g.fillRect(22,14,12,12);g.strokeRect(22,14,12,12)}
@@ -1516,11 +1559,11 @@ const arrowMove=(e,dir)=>{ // 選んでいるノーツ/マーカーを、グリ�
     if(E.length&&d[0]){if(evCan(eg,d[0]))evSet(eg,d[0]);else msg('マーカーは動かせません(0拍より前、または他のマーカーと重なります)')}});
 };
 const flipKey=(e,mode)=>{e.preventDefault();const L=ms.length?ms:sel?[sel]:[];if(L.length)flipNotes(L,mode);else msg('反転するノーツを選択してください')};
-const TOOL_KEY0={point:'p',relay:'r',meter:'m',scroll:'s'};
+const TOOL_KEY0={slider:'l',point:'p',relay:'r',meter:'m',scroll:'s'};
 // [id, 表示名, 既定のキー, 実行]
 const KACT=[
   ['play','再生 / 停止',['Space'],e=>{e.preventDefault();togglePlay()}],
-  ...TOOLS.map(([k,l],i)=>['tool:'+k,'ツール: '+l,[i<10?String(i):TOOL_KEY0[k]].filter(Boolean),()=>setTool(k)]),
+  ...TOOLS.map(([k,l],i)=>['tool:'+k,'ツール: '+l,[TOOL_KEY0[k]||(j=>j<10?String(j):'')(TOOLS.filter(t=>t[0]!=='slider').findIndex(t=>t[0]===k))].filter(Boolean),()=>setTool(k)]),
   ['crit','CRITの切り替え',['c','Shift+c'],()=>setCrit(!crit)],
   ['wd-','置く幅を狭くする',['['],()=>setWd(R6(wd-1/laneN))],
   ['wd+','置く幅を広くする',[']'],()=>setWd(R6(wd+1/laneN))],
