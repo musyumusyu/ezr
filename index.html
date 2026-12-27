@@ -1513,7 +1513,7 @@ function setTool(k){
   if(k==='scroll'){$('evTgt').value=nlayer;if(nlayer)edLayer=nlayer;panels()} // レイヤーを選んでいればソフランのマーカーもそのレイヤーに置く
   draw();
 }
-const TOOLS=[['select','選択'],['tap','タップ'],['ctap','Cタップ'],['flick','フリック'],['cflick','Cフリック'],['trace','トレース'],['ctrace','Cトレース'],['damage','ダメージ'],['slider','スライダー'],['slide','スライド'],['guide','ガイド'],['point','点'],['relay','中継点'],['curve','造形変化'],['bpm','BPM'],['meter','拍子'],['scroll','ソフラン']];
+const TOOLS=[['select','選択'],['tap','タップ'],['ctap','Cタップ'],['flick','フリック'],['cflick','Cフリック'],['trace','トレース'],['ctrace','Cトレース'],['damage','ダメージ'],['slide','スライド'],['guide','ガイド'],['point','点'],['relay','中継点'],['curve','造形変化'],['slider','スライダー'],['bpm','BPM'],['meter','拍子'],['scroll','ソフラン']];
 function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比率のアイコンを作る(56x40・拡大縮小なし)
   const c=document.createElement('canvas');c.width=112;c.height=80;c.style.width='56px';c.style.height='40px';
   const x=c.getContext('2d');x.scale(2,2);
@@ -1533,7 +1533,10 @@ function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比�
       if(k==='slide'){const sp=(cx,y)=>pill(cx-20.25,y,40.5,col,12);sp(22,32);sp(34,8)} // 始点/終点: 縦を15→12に圧縮、横を約8%伸ばす(帯は据え置き)
       else{g.strokeStyle=col;g.lineWidth=1.5;g.setLineDash([3,2]);g.stroke();g.setLineDash([])}
     }
-    else if(k==='slider'){g.strokeStyle=GC.tap;g.lineWidth=2;g.beginPath();g.moveTo(12,34);g.lineTo(40,16);g.lineTo(40,8);g.stroke();glyph('tap',1,34,24,GC.tap,.3,false);glyph('tap',28,9,26,GC.tap,0,false)}
+    else if(k==='slider'){ // タップと同じ大きさのノーツに、横移動の矢印を重ねる
+      glyph('tap',2,20,52,GC.tap,0,false);
+      g.beginPath();[[12,17],[32,17],[32,11],[46,20],[32,29],[32,23],[12,23]].forEach(([px,py],m)=>m?g.lineTo(px,py):g.moveTo(px,py));g.closePath();
+      g.lineJoin='round';g.strokeStyle='#fff';g.lineWidth=3.5;g.stroke();g.fillStyle='#d6247a';g.fill()}
     else if(k==='curve'){g.strokeStyle=GC.slide;g.lineWidth=5;g.globalAlpha=.6;g.lineCap='round';g.beginPath();g.moveTo(8,34);g.bezierCurveTo(8,10,48,30,48,6);g.stroke();g.globalAlpha=1;g.lineCap='butt';for(const [px,py] of [[8,34],[48,6]]){g.fillStyle='#fff';g.strokeStyle='#ff5fa8';g.lineWidth=2;g.fillRect(px-5,py-5,10,10);g.strokeRect(px-5,py-5,10,10)}}
     else if(k==='relay')diamond(28,20,12,NV.relay);
     else if(k==='point'){g.strokeStyle=GC.slide;g.lineWidth=6;g.globalAlpha=.55;g.beginPath();g.moveTo(8,32);g.lineTo(48,8);g.stroke();g.globalAlpha=1;g.fillStyle='#fff';g.strokeStyle='#ff5fa8';g.lineWidth=2;g.fillRect(22,14,12,12);g.strokeRect(22,14,12,12)}
@@ -1542,7 +1545,7 @@ function toolIcon(k){ // 譜面と同じ描画で、実物に近い横長の比�
   }catch(e){}finally{g=og;G=oG}
   return c;
 }
-TOOLS.forEach(([k,l],i)=>{const b=mk('button',{onclick:()=>setTool(k)}),sp=mk('span',{textContent:l});b.append(toolIcon(k),sp);b.sp=sp;b.nm=l;b.dataset.k=k;(['slide','guide','point','relay','curve','bpm','meter','scroll'].includes(k)?$('tools2'):$('tools')).append(b)});
+TOOLS.forEach(([k,l],i)=>{const b=mk('button',{onclick:()=>setTool(k)}),sp=mk('span',{textContent:l});b.append(toolIcon(k),sp);b.sp=sp;b.nm=l;b.dataset.k=k;(['slide','guide','point','relay','curve','slider','bpm','meter','scroll'].includes(k)?$('tools2'):$('tools')).append(b)});
 function setCrit(v){crit=v;$('bCrit').classList.toggle('on',crit)}
 function setWd(v){const x=parseFloat(v);wd=Math.max(minW(),Math.min(C.lanes,R6(isNaN(x)?1:x)));$('wd').value=wd;draw()} // 小数もOK(1.5幅など)
 function followWd(w){if(w>=minW()-1e-9&&w<=C.lanes&&w!==wd)setWd(w)} // ノーツの幅を変えたら、これから置くノーツの幅もそれに合わせる
