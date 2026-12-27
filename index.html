@@ -66,7 +66,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 <details open><summary>よく使う色</summary><div id="palL"></div></details>
 <details open><summary>ノーツ数カウント</summary><div id="cntL"></div></details>
 <details><summary>ノーツ種別SE</summary><div id="seL"></div></details>
-<details open><summary>譜面データの保存</summary><div id="pb" class="m" style="color:var(--dm)"></div>
+<details open><summary>譜面データの保存</summary><label class="r"><input type="checkbox" id="errChk">エラーノーツを表示</label><div id="pb" class="m" style="color:var(--dm)"></div>
  <div class="r"><button id="exCopy">コピー</button><button id="exSave">ファイル</button><button id="exPaste" title="コピーした譜面のJSONを貼り付けて読み込む">貼り付けて読み込む</button></div>
  <textarea id="ex" readonly rows="10" style="width:100%;box-sizing:border-box"></textarea></details>
 <div class="m">左クリック=配置 / 選択中のノーツをもう一度クリック=編集パネル / 右クリック=編集パネル / Space=再生 / C=CRIT / [ ]=幅 / ←→↑↓=選択ノーツ移動 / Enter=スライド確定 / スライダー=判定位置から移動元へドラッグ(クリックは直前の設定、●と◆で調整) / N=重なった時に手前/奥へ切替 / Ctrl+F=左右反転・Ctrl+Shift+F=上下反転</div>
@@ -142,15 +142,21 @@ const b2s=b=>{let i=TM.length-1;while(i>0&&TM[i].beat>b)i--;return TM[i].sec+(b-
 const s2b=t=>{let i=TM.length-1;while(i>0&&TM[i].sec>t)i--;return TM[i].beat+(t-TM[i].sec)*TM[i].bpm/60};
 const isPts=n=>n.type==='slide'||n.type==='guide';
 const hdef=n=>n.head??(n.type==='guide'?'none':'tap'),tdef=n=>n.tail??(n.type==='slide'?'hold':'none');
-const snapB=b=>R6(Math.round(b*snapN/4)*4/snapN),nbeat=n=>isPts(n)?n.points[0].beat:n.beat;
+// 最小グリッド(1/13440全音符 = 1/3360拍)
+const Q=b=>R6(Math.round(b*3360)/3360),isOff=b=>Math.abs(b*3360-Math.round(b*3360))>1e-3;
+const snapB=b=>Q(Math.round(b*snapN/4)*4/snapN),nbeat=n=>isPts(n)?n.points[0].beat:n.beat;
 const ease=(c,u)=>c==='in'?u*u:c==='out'?1-(1-u)*(1-u):c==='smooth'?u*u*(3-2*u):u; // in=加速 out=減速
 const bandPts=n=>n.type==='long'?[{beat:n.beat,lane:n.lane,w:n.width||1},{beat:n.beat+n.len,lane:n.lane,w:n.width||1}]:isPts(n)?n.points.map(p=>({beat:p.beat,lane:p.lane,w:p.width||1,curve:p.curve||n.curve,col:p.color})):[{beat:n.beat,lane:n.lane,w:n.width||1}];
 
 // ===== 編集履歴 =====
-function afterEdit(){for(const n_ of C.notes)if(n_.relays)mergeRelaysOf(n_);buildTM();try{localStorage.setItem(KEY,JSON.stringify(C))}catch(e){}panels();draw()}
-function mod(fn){hist.push(JSON.stringify(C));if(hist.length>80)hist.shift();fut=[];fn();afterEdit()}
-function undo(){if(!hist.length)return;fut.push(JSON.stringify(C));C=fix(JSON.parse(hist.pop()));ps=[];sel=null;ms=[];selEv=null;evs=[];draft=null;afterEdit()}
-function redo(){if(!fut.length)return;hist.push(JSON.stringify(C));C=fix(JSON.parse(fut.pop()));ps=[];sel=null;ms=[];selEv=null;evs=[];draft=null;afterEdit()}
+function snapNew(){if(!hist.length)return;const old=new Set();
+  for(const n of JSON.parse(hist[hist.length-1]).notes){old.add(n.beat);(n.points||[]).forEach(p=>old.add(p.beat));(n.relays||[]).forEach(v=>old.add(v))}
+  const f=b=>b===undefined||old.has(b)?b:Q(b);
+  for(const n of C.notes){if(n.points)n.points.forEach(p=>p.beat=f(p.beat));else n.beat=f(n.beat);if(n.relays)n.relays=n.relays.map(f)}}
+function afterEdit(keep){if(!keep)snapNew();for(const n_ of C.notes)if(n_.relays)mergeRelaysOf(n_);buildTM();try{localStorage.setItem(KEY,JSON.stringify(C))}catch(e){}panels();draw()}
+function mod(fn){hist.push(JSON.stringify(C));if(hist.length>80)hist.shift();fut=[];const was=C;fn();afterEdit(C!==was)}
+function undo(){if(!hist.length)return;fut.push(JSON.stringify(C));C=fix(JSON.parse(hist.pop()));ps=[];sel=null;ms=[];selEv=null;evs=[];draft=null;afterEdit(true)}
+function redo(){if(!fut.length)return;hist.push(JSON.stringify(C));C=fix(JSON.parse(fut.pop()));ps=[];sel=null;ms=[];selEv=null;evs=[];draft=null;afterEdit(true)}
 function delPoints(){
   const by=new Map();ps.forEach(z=>{if(!by.has(z.n))by.set(z.n,[]);by.get(z.n).push(z.p)});
   let blocked=0;
@@ -773,6 +779,7 @@ function drawOverlay(n){ // 選択の枠・つまみ・選んだ点・レイヤ�
     g.beginPath();g.moveTo(h.e[0],h.e[1]-7);g.lineTo(h.e[0]+7,h.e[1]);g.lineTo(h.e[0],h.e[1]+7);g.lineTo(h.e[0]-7,h.e[1]);g.closePath();g.fill();g.stroke();
     if(drag&&drag.t==='sl'&&drag.n===n){g.fillStyle=CS['--fg'];g.font='bold 12px sans-serif';g.textAlign='center';g.textBaseline='alphabetic';g.fillText(slTxt(n),h.s[0],h.s[1]+22)}}
   const b=bbox(n);
+  if(showErr&&!yAlt&&noteErr(n).length){g.save();g.globalAlpha=1;g.fillStyle='rgba(255,30,30,.18)';g.fillRect(b.x-5,b.y-4,b.w+10,b.h+8);g.strokeStyle='#ff1e1e';g.lineWidth=3;g.setLineDash([6,3]);g.strokeRect(b.x-5,b.y-4,b.w+10,b.h+8);g.restore()}
   if(ms.includes(n)||n===sel){g.strokeStyle=CS['--fg'];g.lineWidth=2;g.setLineDash([4,3]);g.strokeRect(b.x-2,b.y,b.w+4,b.h);g.setLineDash([]);if((n===sel&&ms.length<=1)||ms.length>1)grips(n)}
   if(n.layer!==undefined&&!yAlt){g.fillStyle=CS['--mut'];g.font='10px sans-serif';g.textAlign='left';g.fillText(n.layer,b.x+b.w+4,b.y+11)} // yAltがあるのはプレビュー。ノーツの横のレイヤー名は、編集画面だけに出す
 }
@@ -1874,16 +1881,18 @@ function fillForm(b){
   row(mk('button',{textContent:'左右反転(Ctrl+F)',onclick:()=>flipNotes([n],'h')}),mk('button',{textContent:'上下反転(Ctrl+Shift+F)',onclick:()=>flipNotes([n],'v')}));
   row(mk('button',{textContent:'このノーツを削除',onclick:delSel}));
 }
+function noteErr(n){const L=C.lanes,pts=bandPts(n),E=[];
+  if(pts.some(p=>p.lane<-1e-9||p.lane+p.w>L+1e-9||p.beat<-1e-9)||(n.from!==undefined&&(n.from<-1e-9||n.from+(n.width||1)>L+1e-9)))E.push('oor');
+  if(pts.some(p=>isOff(p.beat))||relayBeats(n).some(isOff))E.push('off');
+  if((isPts(n)&&n.points.length<2)||(n.layer!==undefined&&!(n.layer in C.layers)))E.push('bad');
+  return E}
+let showErr=false;try{showErr=localStorage.getItem('chart-editor-showerr')==='1'}catch(e){}
 function problems(){
   const P=[],L=C.lanes,asc=(a,nm)=>a.forEach((q,i)=>{if(i&&q.beat<=a[i-1].beat)P.push(nm+'の拍が重複/逆順')});
   asc(C.tempo,'BPM');asc(C.meter,'拍子');asc(C.scroll,'ソフラン');for(const k in C.layers)asc(C.layers[k],'レイヤー'+k);
   C.meter.forEach(m=>{if(![1,2,4,8,16].includes(m.den)||!(m.num>=1))P.push('拍子が不正')});
-  let oor=0,bad=0;
-  C.notes.forEach(n=>{
-    if(bandPts(n).some(p=>p.lane<0||p.lane+p.w>L))oor++;
-    if((isPts(n)&&n.points.length<2)||(n.layer!==undefined&&!(n.layer in C.layers)))bad++;
-  });
-  if(oor)P.push('範囲外のノーツ '+oor+' 個');if(bad)P.push('不完全なノーツ '+bad+' 個');
+  const c={oor:0,off:0,bad:0};C.notes.forEach(n=>noteErr(n).forEach(k=>c[k]++));
+  if(c.oor)P.push('範囲外のノーツ '+c.oor+' 個');if(c.off)P.push('グリッドからずれたノーツ '+c.off+' 個');if(c.bad)P.push('不完全なノーツ '+c.bad+' 個');
   return P;
 }
 function exNote(n){ // 点のrelay印は書き出し時に relays(拍の配列)へ戻す
@@ -1912,6 +1921,7 @@ function panels(){cntUpdate();
   $('pb').textContent=problems().join(' / ');$('ex').value=toJSON();
   if($('ctx').style.display==='block')renderCtx();
 }
+$('errChk').checked=showErr;$('errChk').onchange=e=>{showErr=e.target.checked;try{localStorage.setItem('chart-editor-showerr',showErr?'1':'0')}catch(x){}draw()};
 $('ttl').onchange=e=>mod(()=>C.title=e.target.value);
 $('lns').onchange=e=>{const v=parseInt(e.target.value);if(v>=1&&v<=16)mod(()=>C.lanes=v);else panels()};
 $('off').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v))mod(()=>C.offset=v);else panels()};
